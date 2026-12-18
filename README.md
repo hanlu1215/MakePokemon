@@ -95,7 +95,7 @@ ghcr.io/hanlu1215/makepokemon:latest      # linux/amd64 + linux/arm64
 
 | 方式 | 适合场景 | 入口命令 |
 | --- | --- | --- |
-| **A. 直接 `docker pull`**（最快，不用 clone、不用构建） | 只想在 NAS 上跑起来 | `docker pull ghcr.io/hanlu1215/makepokemon:latest`（或 `docker compose pull && docker compose up -d`） |
+| **A. 直接 `docker pull`**（最快，不用 clone、不用构建） | 只想在 NAS 上跑起来 | `docker pull ghcr.io/hanlu1215/makepokemon:latest`，或把 `docker-compose.nas.yml` 放到 NAS 目录后 `docker compose -f docker-compose.nas.yml up -d` |
 | **B. `git clone` + 拉取镜像** | 想保留源码、compose 与 `.env` 便于更新 | `git clone https://github.com/hanlu1215/MakePokemon.git` → `docker compose pull && docker compose up -d` |
 | **C. 源码本地构建** | 改了代码 / 无法访问 GHCR / fork | `docker compose -f docker-compose.build.yml up -d --build` |
 
@@ -130,6 +130,18 @@ docker compose up -d
 ```
 
 `docker-compose.yml` 直接引用 `ghcr.io/hanlu1215/makepokemon:latest`（可用 `.env` 的 `POKEPRINT_IMAGE` 覆盖），`docker compose up -d` 在本地没有镜像时也会自动拉取。
+
+**更精简的 NAS 版：`docker-compose.nas.yml`**（与上面的 `docker run` 命令一一对应，不依赖 `.env`）：
+
+```bash
+# 把 docker-compose.nas.yml 放到 NAS 的任意目录（例如 /volume1/docker/pokeprint/）
+docker compose -f docker-compose.nas.yml pull
+docker compose -f docker-compose.nas.yml up -d
+```
+
+- 文件映射固定为相对路径：`./data:/app/data`、`./output:/app/output`。Docker Compose 按 **compose 文件所在目录** 解析相对路径（不是执行命令时的当前目录），所以数据和 PDF 一定保存在脚本旁边；移动/备份整个文件夹即可。
+- 端口 `8000:8000`、`PUID=1026`、`PGID=100`、`TZ=Asia/Shanghai`、`POKEPRINT_ALLOWED_HOSTS=*` 直接写在文件里；按你的 NAS 修改 `PUID`/`PGID`（SSH `id` 查看）或端口即可。需要 Scrydex 时在 `environment` 里填写 `SCRYDEX_API_KEY` / `SCRYDEX_TEAM_ID`。
+- 如果该目录里只有这一个 compose 文件，可以把它改名为 `docker-compose.yml`，之后直接 `docker compose pull && docker compose up -d`。
 
 ### 3.2 方式 B：`git clone` 部署
 
@@ -493,7 +505,7 @@ MakePokemon/
 ├─ scripts/generate_demo_pdf.py
 ├─ data/                 cards/ cache/ decks/ uploads/ back/（运行时生成数据）
 ├─ output/pdf/           导出的 PDF
-├─ Dockerfile  docker-compose.yml  docker-compose.build.yml  docker/entrypoint.sh  .dockerignore
+├─ Dockerfile  docker-compose.yml  docker-compose.nas.yml  docker-compose.build.yml  docker/entrypoint.sh  .dockerignore
 ├─ .github/workflows/docker-publish.yml   GitHub Actions：多架构构建并推送 GHCR 镜像
 ├─ requirements.txt  start.bat  stop.bat  .env.example  README.md  pytest.ini  .gitattributes
 ```

@@ -1,0 +1,52 @@
+# Pokémon TCG Print Studio — 精简 NAS 版 Compose（直接拉取 GHCR 镜像）
+#
+# 等价于下面这条 docker run：
+#   docker run -d --name pokeprint-studio --restart unless-stopped \
+#     -p 8000:8000 \
+#     -v /volume1/docker/pokeprint/data:/app/data \
+#     -v /volume1/docker/pokeprint/output:/app/output \
+#     -e PUID=1026 -e PGID=100 -e TZ=Asia/Shanghai \
+#     ghcr.io/hanlu1215/makepokemon:latest
+#
+# 用法（在本文件所在目录执行）：
+#   docker compose -f docker-compose.nas.yml pull
+#   docker compose -f docker-compose.nas.yml up -d
+# 如果这是目录里唯一的 compose 文件，也可以直接命名为 docker-compose.yml，
+# 然后省略 -f docker-compose.nas.yml。
+#
+# 文件映射使用相对路径 ./data 与 ./output：Docker Compose 会按“compose 文件
+# 所在目录”解析它们（不是执行命令时的当前目录），因此数据和 PDF 都会保存在
+# 本脚本旁边，移动/备份整个文件夹即可。
+services:
+  pokeprint:
+    image: ghcr.io/hanlu1215/makepokemon:latest
+    container_name: pokeprint-studio
+    restart: unless-stopped
+    stop_grace_period: 15s
+    ports:
+      # 左侧是 NAS 对外端口，右侧是容器内端口（保持 8000）
+      - "8000:8000"
+    environment:
+      # 挂载目录 ./data 和 ./output 的所有者（按你的 NAS 用户修改，SSH 用 id 查看）
+      PUID: "1026"
+      PGID: "100"
+      TZ: "Asia/Shanghai"
+      # 容器内监听地址与端口（不要改）
+      POKEPRINT_HOST: "0.0.0.0"
+      POKEPRINT_PORT: "8000"
+      # 允许访问的地址：* 表示任意 NAS IP / 主机名；也可改成 "192.168.1.50,nas.local"
+      POKEPRINT_ALLOWED_HOSTS: "*"
+      # 用已缓存的卡牌与图片离线运行时可改为 "false"
+      ENABLE_ONLINE_PROVIDERS: "true"
+      # 可选：Scrydex 在线卡牌数据源（仅后端读取，不填也能用本地缓存/手动上传）
+      SCRYDEX_API_KEY: ""
+      SCRYDEX_TEAM_ID: ""
+      SCRYDEX_LANGUAGE: ""
+      # 可选：PokemonTCG 兼容数据源 Key
+      POKEMONTCG_API_KEY: ""
+    volumes:
+      # 相对路径：永远相对于本 compose 脚本所在目录
+      # data 保存 SQLite 数据库、卡图缓存、手动上传图片、卡背、项目快照
+      - ./data:/app/data
+      # 导出的 PDF 保存在 ./output/pdf
+      - ./output:/app/output
