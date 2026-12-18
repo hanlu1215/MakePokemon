@@ -5,7 +5,8 @@
 #     -p 8000:8000 \
 #     -v /volume1/docker/pokeprint/data:/app/data \
 #     -v /volume1/docker/pokeprint/output:/app/output \
-#     -e PUID=1026 -e PGID=100 -e TZ=Asia/Shanghai \
+#     -e TZ=Asia/Shanghai \
+#     （PUID / PGID 可省略，省略时默认为 1000:1000，见下方注释）
 #     ghcr.io/hanlu1215/makepokemon:latest
 #
 # 用法（在本文件所在目录执行）：
@@ -27,9 +28,11 @@ services:
       # 左侧是 NAS 对外端口，右侧是容器内端口（保持 8000）
       - "8000:8000"
     environment:
-      # 挂载目录 ./data 和 ./output 的所有者（按你的 NAS 用户修改，SSH 用 id 查看）
-      PUID: "1026"
-      PGID: "100"
+      # 可选：容器运行用户与 ./data、./output 的属主。省略时默认 1000:1000。
+      # 只有 NAS 共享文件夹有 ACL 限制、或希望文件归属你的 NAS 用户时才需要填写
+      # （SSH 执行 id 查看，例如群晖首个用户常见 1026:100，Unraid 常见 99:100）。
+      # PUID: "1026"
+      # PGID: "100"
       TZ: "Asia/Shanghai"
       # 容器内监听地址与端口（不要改）
       POKEPRINT_HOST: "0.0.0.0"

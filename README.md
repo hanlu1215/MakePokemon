@@ -140,7 +140,7 @@ docker compose -f docker-compose.nas.yml up -d
 ```
 
 - 文件映射固定为相对路径：`./data:/app/data`、`./output:/app/output`。Docker Compose 按 **compose 文件所在目录** 解析相对路径（不是执行命令时的当前目录），所以数据和 PDF 一定保存在脚本旁边；移动/备份整个文件夹即可。
-- 端口 `8000:8000`、`PUID=1026`、`PGID=100`、`TZ=Asia/Shanghai`、`POKEPRINT_ALLOWED_HOSTS=*` 直接写在文件里；按你的 NAS 修改 `PUID`/`PGID`（SSH `id` 查看）或端口即可。需要 Scrydex 时在 `environment` 里填写 `SCRYDEX_API_KEY` / `SCRYDEX_TEAM_ID`。
+- 端口 `8000:8000`、`TZ=Asia/Shanghai`、`POKEPRINT_ALLOWED_HOSTS=*` 直接写在文件里；`PUID` / `PGID` 默认被注释掉——省略时容器以默认的 `1000:1000` 运行并把 `./data`、`./output` 归属为 `1000:1000`。只有 NAS 共享文件夹带 ACL 限制或想让文件归属你的 NAS 用户时，才取消注释并填成 `id` 查到的 UID/GID（如群晖 `1026:100`、Unraid `99:100`）。需要 Scrydex 时在 `environment` 里填写 `SCRYDEX_API_KEY` / `SCRYDEX_TEAM_ID`。
 - 如果该目录里只有这一个 compose 文件，可以把它改名为 `docker-compose.yml`，之后直接 `docker compose pull && docker compose up -d`。
 
 ### 3.2 方式 B：`git clone` 部署
