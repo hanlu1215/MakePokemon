@@ -1,0 +1,525 @@
+# Pokémon TCG Print Studio
+
+一个在 Windows 本地运行的宝可梦 TCG 卡牌打印工作站：**逐张搜索卡牌 → 加入打印清单 → 调整份数 / 手动上传高清图 → 按真实毫米尺寸排版 → 导出可直接打印（含双面与校准页）的 PDF**。
+
+- 不需要整理整套卡组列表：想打哪张，就搜哪张、加哪张
+- 搜索不到高清资源（或在线完全没有图片）的卡牌，可以在搜索结果、打印清单或打印清单确认页直接上传自己的 JPG / PNG / WEBP 图片替换
+- 运行方式：本地 Web 应用，浏览器访问 `http://127.0.0.1:8000`（仅监听回环地址，不对外网开放）
+- 既可在 Windows 本机直接运行，也可用 Docker 部署到 NAS 供局域网共享（见第 3 节）；无需云服务器或账号系统
+- 没有网络时，仍可使用已缓存的卡牌和图片完成搜索、添加与打印
+- 界面、错误提示、文档均为中文；中文卡名与英文卡名都可以搜索（简中名称在数据源未收录时，会按内置参考译名换算成英文名再搜，例如“友好宝芬”→“Buddy-Buddy Poffin”）
+
+---
+
+## 1. 功能一览
+
+| 模块 | 说明 |
+| --- | --- |
+| 单卡搜索 | 按**卡牌名称**模糊搜索，或填写**系列代码 + 卡牌编号**精确定位，也可三者同时填写；中文卡名（如“友好宝芬”“多龙巴鲁托ex”“基本超能量”）与英文卡名均可；简中名称直接搜索无结果时会按参考译名表换算为英文名再查并标注；默认在线优先，离线自动回退本地缓存；可点“重新在线搜索”强制刷新 |
+| 搜索结果 | 每个结果展示卡图、名称、系列、编号、语言、来源与按 63 × 88 mm 估算的有效 DPI；有多个版本 / 语言时全部列出，由你挑选，不会自动替你决定 |
+| 手动高清上传 | ① 搜索结果的在线图片缺失或低于 300 DPI 时，会显示黄色提示和“上传高清图片替换”按钮；② 任何搜索结果都可以点“手动上传图片”；③ 打印清单里的低清 / 缺图条目有“低清 / 缺图”标记和上传按钮；④ 打印清单确认页的“上传高清图”按钮。已在清单里的卡牌上传 = **只替换卡图、不改变份数**；不在清单里的卡牌上传 = 用你的图片添加并计入指定数量 |
+| 自定义卡牌 | 数据库完全搜不到的卡牌，可在“手动添加自定义卡牌”中选择图片：**卡牌名称默认自动填入图片文件名（去掉扩展名），并可随时修改**；系列代码、编号可选，数量可设，加入清单 |
+| 打印清单 | 右侧清单实时显示项数 / 总张数 / 已选打印张数；支持 +/- 调整份数、移除条目（**点垃圾桶直接删除，不弹确认**）、直接搜索继续添加；同一张卡重复加入会自动合并数量 |
+| 清单确认 | 调整“数量”与“打印份数”（把打印份数设为 0 可暂不打印）；“全部打印 / 全部不选”一键切换；顶部 **清空清单** 按钮可一键清空全部条目（会弹出确认，缓存的图片不会删除）；更换图片、重新搜索、移除；只打印其中几张时会自动拼成一页 |
+| 打印预览 | A4 / A5 / Letter、自定义卡牌尺寸、手动列数 + 自动行数、横纵间距、最小边距、裁切线、卡牌边框；实时预览正面 / 背面，位置与 PDF 使用同一套毫米坐标 |
+| PDF 引擎 | ReportLab 毫米单位排版；标准卡牌严格 63 × 88 mm；图片保持原始比例不拉伸；在线图片低于 300 DPI 且未替换为手动高清图时，导出前必须明确确认；自动分页；0.25pt 裁切线不覆盖卡面 |
+| 双面打印 | 上传统一卡背；长边翻转 / 短边翻转；正反面页面对应（含最后一页不满的情况）；水平 / 垂直偏移校准；可分别导出完整 / 仅正面 / 仅背面 PDF |
+| 校准测试页 | 4 页 PDF（正面 / 长边背面 / 正面 / 短边背面），带中心十字线与卡位标签，先测翻转方向再调偏移 |
+| 本地持久化 | SQLite 保存卡牌库、打印清单项目、设置与 PDF 输出记录；`data/decks/deck_*.json` 项目快照；删除项目不会删除公共卡牌图片缓存 |
+| 安全 | API Key 仅后端读取；上传限制类型/大小/解码像素并重新编码为 JPEG；Host 校验；路径白名单；不执行任何用户上传的脚本 |
+
+> 旧版的“粘贴整套卡组文本并自动匹配”入口已从前端流程中移除。`DeckParser` 与 `/api/decks/parse`、`/api/decks` 等接口及示例文本作为兼容能力保留在项目中（见第 6 节），不影响新的单卡搜索流程。
+
+---
+
+## 2. 快速开始（Windows 10 / 11）
+
+### 2.1 环境要求
+
+- Windows 10 / 11
+- Python **3.12 或更高版本**（安装时勾选 *Add python.exe to PATH*）
+- 现代浏览器（Edge / Chrome / Firefox）
+
+### 2.2 一键启动
+
+1. 双击项目根目录的 **`start.bat`**。
+2. 首次运行会自动：检查 Python → 创建 `.venv` 虚拟环境 → 安装 `requirements.txt` → 初始化 SQLite → 启动 FastAPI → 自动打开默认浏览器。
+3. 浏览器访问 `http://127.0.0.1:8000`，按顶部四个步骤操作。
+4. 停止服务：在运行窗口按 `Ctrl+C`，或双击 **`stop.bat`**。
+
+> `start.bat` 会显示每一步日志；出错时会停下并给出明确原因（未安装 Python、依赖安装失败、数据库无法初始化、端口被占用等）。
+
+可选参数：`start.bat --no-browser`（不自动打开浏览器）、`start.bat --port 8010`。
+
+### 2.3 配置数据源（可选但推荐）
+
+复制 `.env.example` 为 `.env`，填入 Scrydex 凭证：
+
+```dotenv
+SCRYDEX_API_KEY=your_api_key
+SCRYDEX_TEAM_ID=your_team_id
+# 可选：语言范围，例如 en / ja；留空表示使用未限定语言的接口（保留 API 返回的全部语言）
+SCRYDEX_LANGUAGE=
+```
+
+- **没有配置 Scrydex 也能运行**：会回退到 PokemonTCG API（兼容数据源，已进入弃用阶段）和本地缓存；也可以直接手动上传卡图完成打印。
+- 修改 `.env` 后重启服务生效。
+- `.env` 已被 `.gitignore` 忽略，**不要把真实 Key 写入前端文件或提交到仓库**。浏览器端只能拿到“是否已配置”的布尔状态。
+
+### 2.4 手动启动 / 开发
+
+```bat
+.venv\Scripts\python.exe -m app.init_db
+.venv\Scripts\python.exe -m app.launch
+:: 或
+.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+运行测试：
+
+```bat
+.venv\Scripts\python.exe -m pytest
+```
+
+---
+
+## 3. Docker / NAS 局域网部署
+
+整个应用可以打包成**单个 Docker 镜像**，放到 NAS（群晖 / 威联通 / Unraid / TrueNAS / 极空间等支持 Docker Compose 的设备）上运行；局域网内的家人、朋友用浏览器访问 `http://<NAS-IP>:8000` 即可，共享同一份打印清单、卡牌缓存与导出目录。镜像支持 `linux/amd64` 与 `linux/arm64`，在 NAS 上本地构建即可（`docker compose up -d --build`）。
+
+### 3.1 三步启动（推荐：Docker Compose）
+
+1. 把本项目文件夹复制到 NAS，例如 `/volume1/docker/pokeprint`（不需要复制 `.venv`、`.git`、`data`、`output`；Compose 会自动创建数据目录）。
+2. （可选）配置环境变量：`cp .env.example .env`，按需填写 `SCRYDEX_API_KEY` / `SCRYDEX_TEAM_ID`、`APP_PORT`、`PUID` / `PGID`、`TZ` 等。不填 Key 也能启动（使用本地缓存与手动上传，或 PokemonTCG 兼容源）。
+3. 在项目目录执行：
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   然后浏览器打开 `http://<NAS-IP>:8000`（或 `http://<NAS主机名>:8000`）。首次构建需要能拉取 `python:3.12-slim-bookworm` 基础镜像并安装依赖。
+
+常用维护命令：
+
+```bash
+docker compose ps                 # 查看状态（含 healthy）
+docker compose logs -f            # 查看运行日志
+docker compose up -d --build      # 更新代码后重新构建并启动（数据保留）
+docker compose restart            # 重启
+docker compose down               # 停止并删除容器（不会删除 ./data 与 ./output）
+docker inspect --format '{{.State.Health.Status}}' pokeprint-studio   # 健康检查
+```
+
+不用 Compose 也可以直接 `docker build` + `docker run`：
+
+```bash
+docker build -t pokemon-tcg-print-studio .
+docker run -d --name pokeprint-studio --restart unless-stopped \
+  -p 8000:8000 \
+  -v /volume1/docker/pokeprint/data:/app/data \
+  -v /volume1/docker/pokeprint/output:/app/output \
+  -e PUID=1026 -e PGID=100 -e TZ=Asia/Shanghai \
+  -e SCRYDEX_API_KEY=your_key -e SCRYDEX_TEAM_ID=your_team \
+  pokemon-tcg-print-studio
+```
+
+### 3.2 容器里发生了什么
+
+- 基础镜像 `python:3.12-slim-bookworm`，依赖只来自 `requirements.txt`；镜像不包含 `.env`、本地 `data/`、`output/`、`.venv`、测试与临时文件（见 `.dockerignore`）。
+- 启动命令：`python -m app.init_db` 初始化 SQLite → 单进程 `uvicorn app.main:app --host 0.0.0.0 --port 8000`（单 worker 是有意设计：SQLite + 进程内数据源熔断缓存；家庭/小团队并发足够，已开启 SQLite WAL 与 5 秒 busy_timeout）。
+- `docker/entrypoint.sh` 以 root 启动，把 `/app/data`、`/app/output` 属主调整为 `PUID:PGID`（默认 `1000:1000`），再用 `gosu` 以该用户身份运行应用（非 root 运行服务）。支持群晖等 NAS 的任意 UID/GID。
+- 内置 `HEALTHCHECK`：每 30 秒请求一次 `http://127.0.0.1:8000/api/health`。
+- 端口：容器内固定 `8000`；宿主机端口由 `APP_PORT`（默认 8000）决定，例如 `APP_PORT=8010` 后访问 `http://<NAS-IP>:8010`。
+- 时区：Compose 默认 `TZ=Asia/Shanghai`，影响项目默认名称与导出文件名里的时间。
+- 持久化：`./data → /app/data`（`pokeprint.db`、`cards/` 缓存、`uploads/` 手动上传图片、`back/` 卡背、`decks/` 快照），`./output → /app/output`（`pdf/` 导出文件）。删除/重建容器不会丢数据。
+
+### 3.3 环境变量（`docker-compose.yml` 从同目录 `.env` 读取）
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `APP_PORT` | `8000` | NAS 宿主机对外发布的端口 → 容器 8000 |
+| `PUID` / `PGID` | `1000` / `1000` | 容器内运行用户与数据目录属主；设成 NAS 上拥有共享文件夹的用户的 UID/GID（SSH 执行 `id` 查看） |
+| `TZ` | `Asia/Shanghai` | 容器时区 |
+| `POKEPRINT_ALLOWED_HOSTS` | `*` | 允许的 Host 头。`*` 方便用任意 NAS IP / 主机名访问；可改为 `192.168.1.50,nas.local`（或你的反代域名）加强 DNS Rebinding 防护 |
+| `POKEPRINT_DATA_PATH` / `POKEPRINT_OUTPUT_PATH` | `./data` / `./output` | 可选：数据与输出目录在宿主机上的位置（绝对路径或相对 compose 文件） |
+| `ENABLE_ONLINE_PROVIDERS` | `true` | 设为 `false` 完全离线运行（仅已缓存卡牌 / 手动上传） |
+| `SCRYDEX_API_KEY` / `SCRYDEX_TEAM_ID` / `SCRYDEX_LANGUAGE` | 空 | Scrydex 凭证与可选语言范围（仅后端读取，不进入镜像层；`.env` 建议 `chmod 600`） |
+| `POKEMONTCG_API_KEY` | 空 | PokemonTCG 兼容数据源的可选 Key |
+
+> 桌面端 `start.bat` 仍然只绑定 `127.0.0.1` 并只接受本机 Host；NAS 部署通过容器的 `POKEPRINT_HOST=0.0.0.0` 与 `POKEPRINT_ALLOWED_HOSTS` 开放局域网访问。
+
+### 3.4 各 NAS 上的操作提示
+
+- **群晖 Synology（Container Manager）**：把项目文件夹放到共享文件夹（如 `docker/pokeprint`）→ Container Manager → 项目 → 新增 → 选择该路径 → 使用现有的 `docker-compose.yml` → 构建并启动（或 SSH 进入目录执行 `sudo docker compose up -d --build`）。建议先在 File Station 建好 `data`、`output` 子目录，并在 `.env` 里把 `PUID` / `PGID` 设为你的群晖用户（常见首个用户为 `1026:100`）。
+- **威联通 QNAP（Container Station）**：Container Station → 应用程序 → 创建 → 选择 YAML / 上传项目目录构建；或 SSH 使用 `docker compose`。`PUID` / `PGID` 用 `id` 查看。
+- **Unraid**：安装 Compose Manager 插件（或终端进入目录），把项目放到 `/mnt/user/appdata/pokeprint`，`docker compose up -d --build`；`PUID=99`、`PGID=100`（nobody/users）通常适用。
+- **TrueNAS SCALE**：通过 SSH 在 Apps 数据集目录中运行 Compose；或使用 Custom App 指向自行构建的镜像（需先 `docker build`/推送镜像）。
+- **极空间 / 绿联 / 飞牛等**：在 Docker/Compose 功能中新建项目，粘贴 `docker-compose.yml` 内容并指向项目目录即可。
+
+### 3.5 局域网访问、安全与并发
+
+- 应用**没有账号系统**：同一局域网内能打开页面的人都可以搜索、修改清单、导出 PDF 和上传图片。请仅在家庭/可信局域网使用，并在 NAS 防火墙上允许该端口的局域网访问；**不要直接在路由器上做端口转发暴露到公网**。确实需要外网访问时，请放在 NAS 反向代理后并加 HTTPS 与认证（Authelia、Cloudflare Access、VPN 等），同时把访问域名加入 `POKEPRINT_ALLOWED_HOSTS`。
+- 所有使用者共享同一份 SQLite、卡牌缓存与输出记录；同一时刻多人编辑同一张清单会按“最后提交为准”。卡牌与图片缓存是公共的，重复下载会被去重。
+- 上传图片限制（类型 / 15 MB / 像素上限 / 重新编码为 JPEG）与 API Key 仅后端读取等安全策略在容器中同样生效。
+- 默认 `*` 允许任意 Host 头是为了兼容各种 NAS IP/主机名；如你的访问地址固定，请设置 `POKEPRINT_ALLOWED_HOSTS=192.168.x.x,nas.local` 以收紧校验。
+
+### 3.6 数据备份与从 Windows 迁移
+
+- 备份：直接备份 NAS 上的 `./data` 与 `./output` 两个目录即可（包含数据库、缓存、手动上传图片、卡背、项目快照、导出的 PDF）。为了 SQLite 一致性，可先 `docker compose stop` 再复制，或使用 `sqlite3 data/pokeprint.db ".backup backup.db"`。
+- 从 Windows 本地迁移数据：把本地的 `data/`（至少 `pokeprint.db`、`cards/`、`uploads/`、`back/`、`decks/`）和 `output/` 复制到 NAS 的对应目录，然后启动容器。卡牌缓存、打印清单、设置与上传图片都会继续可用；注意旧版数据库里 PDF 输出记录保存的是 Windows 本机绝对路径，迁移后历史导出记录的“打开/下载”可能找不到文件，重新导出一次即可生成新的有效记录（同一目录下的旧 PDF 文件本身仍在）。
+- 清空数据：`docker compose down` 后删除 `data/` 内除 `.gitkeep` 外的内容与 `output/pdf/` 内容；或保留 `pokeprint.db` 只清缓存目录。
+
+### 3.7 NAS 常见问题
+
+- **启动后提示 Permission denied / sqlite readonly / 无法写入**：挂载目录对容器内用户不可写。把 `PUID` / `PGID` 改为该目录的属主（Synology 可在 File Station 查看/设置 ACL，或 SSH `chown -R 1026:100 data output`），再 `docker compose up -d`；临时可以加 `RUN_AS_ROOT=true` 环境变量跳过降权（不推荐长期使用）。
+- **局域网打不开**：确认使用的是 `http://<NAS-IP>:<APP_PORT>`（不是 `127.0.0.1`），检查 NAS 防火墙 / 安全组是否放行该端口，以及容器状态是否 `healthy`。
+- **返回 `Invalid host header`（400）**：你在 `POKEPRINT_ALLOWED_HOSTS` 里填了固定地址，但访问用的 IP/域名不在列表中；把它加进去（逗号分隔）或设为 `*`。
+- **端口被占用**：在 `.env` 中修改 `APP_PORT=8010` 后 `docker compose up -d`。
+- **ARM NAS 构建慢或失败**：确认 Docker 能访问外网拉取多架构基础镜像与 pip wheel；若某个包在 arm64 需要本地编译，先升级系统 Docker / 开启 BuildKit（Compose v2 默认开启）后重试。
+- **容器日志**：`docker compose logs -f`；健康检查失败时先看日志中 `app.init_db` 与 uvicorn 的报错。
+
+## 4. 使用流程
+
+### 第 1 步：搜索并添加卡牌
+
+页面左侧是搜索与结果，右侧是“当前打印清单”。
+
+#### 3.1 搜索单张卡牌
+
+- **卡牌名称**：只填名称即可模糊搜索（中文或英文，例如 `多龙巴鲁托ex`、`Latias ex`、`Pikachu ex`、`基本超能量`）。
+- **系列代码 + 卡牌编号**：可以只填这两项精确定位（例如 `PRE` + `71`），也可以和名称一起填写。
+- 点击 **搜索卡牌** 或直接按回车。下方“试试”快捷词可一键填入并搜索。
+- 搜索默认**在线优先**（配置了在线数据源时每次搜索都会向数据源请求完整候选，图片仍复用本地缓存，不会重复下载）；断网或数据源失败时自动回退本地缓存，并在结果上方给出“数据源提示”。点击 **重新在线搜索** 可忽略缓存重新请求。
+- 没有配置在线数据源时只搜索本地缓存。
+
+**简体中文名称搜索（例如“友好宝芬”）：**
+
+- 是否直接搜到简体中文卡牌取决于数据源实际返回：Scrydex 按实际订阅/接口返回的语言为准（不假设它支持简中）；PokemonTCG 是英文数据。直接搜索会先把中文原名发给数据源。
+- 如果原名没有结果，系统会查询内置的**简中参考译名表**（`app/zh_aliases.py`），例如 `友好宝芬` / `友友宝芬` → `Buddy-Buddy Poffin`、`老大的指令` → `Boss's Orders`、`多龙巴鲁托ex` → `Dragapult ex`、`基本超能量` → `Basic Psychic Energy` 等，然后用英文名重新查询，并在结果上方显示蓝色说明：“简中名称“友好宝芬”已按参考译名换算为英文名“Buddy-Buddy Poffin”搜索”。同时填写了中文系列代码/编号但查不到时，会自动去掉系列代码/编号再用译名搜一次并在说明中注明。
+- 译名搜索返回的是对应英文（或其他实际返回语言）的卡牌，请按卡图、系列与编号核对后加入清单或上传自己的图片。参考译名表覆盖常见对战卡牌，并非完整的简中卡牌数据库；未收录的中文名会提示改用英文名或手动上传。“试试”快捷词中已包含 `友好宝芬`。
+- 中文卡牌图片本身不受影响：加入清单、预览、PDF 都按图片原始比例排版，不依赖 PDF 字体。
+
+每个搜索结果卡片显示：卡图、名称、系列名、系列代码 + 编号、语言、来源（Scrydex / PokemonTCG API / 本地缓存）、按标准 63 × 88 mm 估算的有效 DPI，以及是否“已在清单 ×N”。
+
+#### 3.2 加入打印清单
+
+- 每个结果下方有“数量”输入框（1–99，默认 1）和 **加入清单** 按钮。
+- 第一次添加时会自动创建项目（名称形如 `打印清单 12-18 19:07`），也可以从右上角“项目”中打开历史项目。
+- 同一张卡（同一来源 + 同一卡牌 ID）重复加入会**合并数量**，不会出现重复行；已有自定义/手动上传图片的条目再次从搜索加入时，只增加数量，不会覆盖你上传的图片。
+- 右侧清单中可点 `−` / `+` 调整份数（份数同时作用于打印份数），点垃圾桶会**立即移除该条目，不弹出确认框**（已缓存的卡牌图片不会被删除）；点 **下一步：确认打印清单** 进入第 2 步。
+- 想一次清空整张清单：进入第 2 步点击顶部的 **清空清单**（会弹出一次确认以防误触）。
+- 页面右上角 **新建空白清单** 会开始一张新清单（当前清单仍保留在项目历史中）。
+
+#### 3.3 搜索不到高清资源？手动上传自己的图片
+
+以下任一情况都会提示你上传高清图：
+
+1. **搜索结果没有可用图片**（下载失败 / 数据源无图）或在线图片按 63 × 88 mm 估算**低于 300 DPI**（允许约 2 DPI 像素取整误差，标准 744 × 1039 px 不会被判低）：
+   - 结果卡片显示黄色提示：`在线图片仅约 152 DPI，高清不足，可以自己上传高清图`（或 `没有可用的在线图片…`）；
+   - 原来的“手动上传图片”按钮会高亮为 **上传高清图片替换**。
+2. **任何搜索结果**（即使在线图达到 300 DPI）底部都有 **手动上传图片** 按钮，想用自制卡图 / 高清扫描件时可以随时替换。
+3. **右侧打印清单**：低清条目显示 `低清` 标签、缺图条目显示 `缺图` 标签，并出现上传图标按钮；点击即可上传替换。
+4. **第 2 步打印清单确认页**：对应条目的上传按钮会高亮为 **上传高清图**，条目缩略图与警告中也会显示当前有效 DPI。
+
+上传规则：
+
+- 支持 JPG / PNG / WEBP，最大 15 MB；后端会校验真实图片内容与像素上限，并**重新编码为 JPEG**保存到 `data/uploads/`（去掉元数据与任何嵌入内容）。
+- **卡牌还不在清单里**：用你上传的图片创建一条状态为 `MANUAL`（手动图片）的条目，数量取该结果卡片上的“数量”，关联到原卡牌（之后从搜索再加同一张卡仍会合并数量）。
+- **卡牌已在清单里**：只把你的图片替换为该条目的卡图并更新 DPI（**不会改变已有数量 / 打印份数**）；元数据仍保留，搜索结果的“已在清单”计数不变。
+- 上传成功后结果卡片会变为绿色提示：`清单中已使用你上传的图片（W×H px，约 N DPI）`，按钮变为“重新上传图片”。
+- 上传的图片会按原始宽高比放入 63 × 88 mm 卡位（留白居中，不拉伸）；如果上传的图片仍然低于 300 DPI，打印清单与导出前检查会继续显示分辨率提示，导出时需要确认。
+- 搜索在线数据源找不到的卡牌，可以在页面底部展开 **找不到想要的卡？手动添加自定义卡牌**：**选择图片后，“卡牌名称”会自动填入图片文件名（去掉 .jpg / .jpeg / .png / .webp 扩展名）**，你可以直接修改成想要的名称；如果已手动改过名称，再次更换图片不会覆盖你填写的名称（清空名称后再选图片会重新按新文件名填入）。系列代码、编号可选，数量可设，点击“添加到打印清单”。相同名称 + 系列 + 编号的自定义卡再次添加时合并数量。
+
+#### 3.4 中文卡牌
+
+- 中文卡名可直接搜索；示例快捷词包含 `多龙巴鲁托ex`、`基本超能量`。
+- **不假设 Scrydex 一定覆盖简体中文**：若数据源返回了同名同编号的中文卡牌会正常匹配；若只返回英文/其他语言版本，结果会如实显示该卡牌的语言与名称，由你判断后添加；找不到时手动上传自己的图片即可。中文官方系列代码/编号只有在数据源实际存在时才能在线搜到。
+
+### 第 2 步：确认打印清单
+
+- 每条卡牌显示缩略图、解析 / 手动添加信息、状态、卡组数量（界面标签为“数量”）与“打印份数”、当前有效 DPI 与警告。
+- 状态：`MATCHED` 已确认、`MANUAL` 手动图片、`AMBIGUOUS` 多候选待确认 / `NOT_FOUND` 未找到（主要出现在打开旧版导入的项目时，或图片尚未缓存的边界情况）、`SKIPPED` 已跳过。
+
+| 操作 | 说明 |
+| --- | --- |
+| 数量 / 打印份数 | “数量”是该卡在清单中的总份数；“打印份数”是实际要打印的份数，设为 0 即暂不打印。减少“数量”时打印份数会自动收敛。 |
+| 全部打印 / 全部不选 | 一键把所有条目的打印份数设为等于数量 / 设为 0。 |
+| 上传高清图 / 更换图片 | 用本地图片替换当前卡图（条目变为“手动图片”），保留已有关联与份数。 |
+| 候选 (N) | 查看并人工切换候选卡牌（主要针对多候选条目）。 |
+| 重新搜索 | 针对该条重新查询在线结果（手动图片条目默认不会被批量重搜覆盖）。 |
+| 移除 | 弹出确认后从打印清单移除该条目；不会删除已缓存的公共卡牌图片。 |
+| 清空清单 | 顶部按钮，确认后清空打印清单中的全部条目（项目本身保留，缓存图片与已上传图片文件保留）；清单为空时该按钮自动禁用。 |
+| 继续添加卡牌 | 回到第 1 步继续搜索；已添加的条目会保留在右侧清单中。 |
+
+- 手动打印清单不会出现“卡组不是 60 张”的提示；只有旧版整套卡组项目仍保留该提醒。
+- 不确定某项时可以把打印份数设为 0 暂不打印，不必删除。
+
+### 第 3 步：打印设置与实时预览
+
+左侧设置，右侧为与 PDF 同一套毫米坐标的实时预览（可切换正面 / 背面、翻页）：
+
+- **纸张**：A4（210 × 297 mm）、A5（148 × 210 mm）、Letter（215.9 × 279.4 mm，可选）
+- **卡牌尺寸**：默认 63 × 88 mm，可自定义（20–250 / 20–300 mm）
+- **布局**：手动指定列数（1–12），行数按可用高度自动计算；列数超出纸张时自动收敛并给出提示
+- **间距与边距**：横向间距、纵向间距（默认 3 mm）、最小页面边距（默认 5 mm）；网格始终在页面水平、垂直居中
+- **裁切线**（默认开）：0.25pt 灰色细线，距卡牌边缘 0.8 mm、长 1.8 mm；间距过小或为 0 时会自动省略会碰到相邻卡牌的内侧刻度，绝不覆盖卡面、不改变卡牌尺寸
+- **卡牌边框**（默认关）：沿卡位 63 × 88 mm 画 0.25pt 轮廓
+- **打印范围**：显示当前已选张数，可“全部打印 / 全部不选 / 去打印清单调整”
+- **卡背与双面打印**：
+  - “卡背图”开关：启用卡背图片；“正反面打印”开关：在完整 PDF 中生成正反面交替的页面
+  - 上传卡背（JPG / PNG / WEBP，自动重新编码为 JPEG 保存到 `data/back/`）
+  - 翻转方向：**长边翻转**（纵向纸张，背面水平镜像）/ **短边翻转**（背面垂直镜像）
+  - 背面水平偏移 / 垂直偏移（mm，**正值 = 在背面页上向右 / 向下移动**，仅作用于背面）
+- **恢复默认排版**：恢复 A4、63 × 88、3 列、3 mm 间距、5 mm 边距、裁切开、边框关（保留卡背与偏移设置）
+- 所有设置自动保存（右下角显示保存状态）；“下载校准测试页（含长边 / 短边对照）”会先保存再在新标签页生成 4 页校准 PDF。
+
+#### 校准测试页怎么用
+
+1. 打开 PDF，**单面打印全部 4 页**（第 1、3 页是相同的正面测试页，第 2 页按长边翻转镜像，第 4 页按短边翻转镜像，并应用当前偏移值）。
+2. 将第 1 页与第 2 页**背靠背对着灯光**比对：卡位标签（A1、B1…）与中心十字线重合，说明你的打印机长边翻转方向与校准页一致；不重合则改用短边翻转。
+3. 将第 3 页与第 4 页背靠背比对，同理验证短边翻转。
+4. 若整体有固定偏差，用尺子量出偏移量并填入“背面水平偏移 / 垂直偏移”（正值向右 / 向下），重新下载校准页验证，直到重合。
+
+### 第 4 步：导出 PDF
+
+- 顶部汇总：打印卡牌数、总页面数、正面页数、背面页数、PDF 文件大小、排版参数。
+- **导出前检查**（进入页面自动执行，可点“重新检查”）：
+  - 有未完成匹配 / 未解析的待打印条目 → 阻止导出并逐条列出名称；
+  - 已匹配但图片文件缺失 → 阻止导出（可回第 1/2 步上传图片）；
+  - 开启正反面打印但未启用卡背图 / 未上传卡背图 → 阻止导出；
+  - 有效 DPI 低于建议值（默认 300 DPI，允许 2 DPI 的像素取整误差，标准 744 × 1039 px 不会误报）→ 必须勾选“我已知晓以上图片分辨率不足，仍要生成 PDF”后按钮才可用；如果你已在第 1/2 步上传了高清图，则按上传图片的实际像素计算，不再提示；
+  - 图片比例与卡牌不一致（偏差 > 3%）→ 提示将按比例留白，不拉伸；
+  - 旧版整套卡组项目不是 60 张、列数自动调整等 → 提示但不阻止。
+- 生成按钮：**生成 PDF / 生成双面 PDF（正反面交替）**、**仅导出正面 PDF**、**仅导出背面 PDF**（背面按钮需要启用卡背图并已上传卡背）。
+- 生成后自动下载，并显示“打开 PDF / 下载”与导出记录（保存在 `output/pdf/`，可再次打开、下载或重新生成）。
+- **保存项目**：写入 `data/decks/deck_<id>.json` 快照并更新项目时间；项目本身一直自动保存在 `data/pokeprint.db` 中。
+- **再次打开项目**：右上角“项目”按钮或“打开其他项目”，可打开历史项目、删除项目。删除项目会移除其数据库记录和已生成 PDF，但**不会删除 `data/cards/` 中已缓存的公共卡牌图片**（已上传的图片文件也保留）。
+
+> **打印验收**：在 Adobe Acrobat Reader / Edge 等阅读器中选择“实际大小 / 100%”（不要选“适合页面”），用尺子测量应为 **宽 63 mm、高 88 mm**。
+
+---
+
+## 5. 手动高清上传的接口行为（实现说明）
+
+- 新增接口：`POST /api/print-lists/{list_id}/items/from-card-manual`（`multipart/form-data`：`card_key`、`quantity`、`file`）。
+- 后端先校验图片（扩展名 / Content-Type / 大小 / 真实解码 / 像素上限）并重新编码为 JPEG 保存到 `data/uploads/`，再写数据库：
+  - 清单中**没有**关联该 `card_key` 的 `MATCHED` / `MANUAL` 条目 → 新建 `MANUAL` 条目，`match_strategy = "manual_upload"`，`matched_card_id` 仍指向该卡牌（保留身份用于后续合并与“已在清单”判断），`candidates_json = []`。
+  - 清单中**已有**关联该卡牌的条目 → 仅把 `manual_image_path` 换成新上传图片、状态改为 `MANUAL`、更新匹配备注；数量与打印份数不变。
+- 序列化时每条清单条目额外返回 `linked_card_key`（关联卡牌的 `source:card_id`），前端用它判断“已在清单 ×N”以及是否已使用手动图片。
+- 第 2 步的普通“上传高清图 / 更换图片”接口 `POST /api/decks/{id}/items/{item_id}/manual-image` 同样保留卡牌关联（不再清空 `matched_card_id`），因此第 1 步搜索页也能正确显示“清单中已使用你上传的图片”。
+- 导出前的低分辨率检查始终以**实际生效的图片**为准：手动上传的图片通过检查后，不再出现低分辨率确认框；如果上传的图片仍然不够清晰，会继续提示并按上传图片的真实像素计算 DPI。
+
+---
+
+## 6. 兼容能力：卡组文本解析与批量导入 API（旧版）
+
+以下能力不再出现在主界面中，但代码与接口保留，供脚本调用或回归测试：
+
+- `DeckParser`（`app/deck_parser.py`）与 `POST /api/decks/parse`、`POST /api/decks`：支持 PTCGL 格式文本、中英文名称、可选分类标题、重复行不合并、无名无编号条目标记待确认、60 张数量警告等。
+- 示例文本：`examples/deck_sample.txt`（英文 60 张）与 `examples/deck_sample_zh.txt`（中文 60 张：宝可梦 18 / 训练家 32 / 能量 10），`GET /api/example-deck?lang=en|zh` 可读取。
+- 由旧版导入创建的项目仍然可以在“项目”历史中打开；其中的多候选 / 未找到条目可在第 2 步用候选确认、上传图片、重新搜索或移除来处理。批量“重试未完成 / 重新搜索全部”按钮只在清单中存在 `AMBIGUOUS` / `NOT_FOUND` 条目时显示。
+
+---
+
+## 7. 数据源说明
+
+### 统一接口
+
+`app/providers/base.py` 定义 `CardDataProvider`（`is_configured` / `search`）与 `CardData` 字段：
+
+`card_id, name, set_id, set_name, set_code, card_number, language, language_code, image_small, image_large, supertype, source`（数据库另含 `image_local_path, last_updated`）。
+
+| 提供方 | 实现 | 说明 |
+| --- | --- | --- |
+| `ScrydexProvider` | `app/providers/scrydex.py` | 优先在线数据源。GET `https://api.scrydex.com/pokemon/v1/cards`，请求头 `X-Api-Key` / `X-Team-ID`；可选语言前缀 `/pokemon/v1/{lang}/...`；先通过 `/expansions` 将系列代码解析为 `expansion.id`，再按 `expansion.id + number` 查询，并逐级回退到名称查询；返回结果在本地按代码/编号再次校验 |
+| `PokemonTCGProvider` | `app/providers/pokemontcg.py` | 兼容性回退数据源（服务已进入弃用阶段，仅英文数据）。`set.ptcgoCode` + `number`，可选 `X-Api-Key` |
+| `LocalProvider` | `app/providers/local.py` | 查询 SQLite 已缓存的卡牌，离线可用 |
+
+参考文档：Scrydex 文档 <https://scrydex.com/docs>、卡牌接口 <https://scrydex.com/docs/pokemon/cards>；PokemonTCG API <https://docs.pokemontcg.io/>。
+
+### 请求与错误处理
+
+- 每个请求有超时（默认 15s）、有限重试（默认 2 次，指数退避）、429 时尊重 `Retry-After`（上限 10s）。
+- 供应商级最小请求间隔（默认 250ms）用于限流。
+- 401/403 立即报认证/订阅错误不重试；5xx/超时重试后报“暂时不可用”；400/422 回退到更简单的查询语法。
+- 短时间内反复失败的在线供应商会进入 30 秒熔断，避免离线时反复等待；错误信息作为“数据源提示”显示在搜索结果上方。
+- 单卡搜索接口（`/api/cards/search`）默认在线优先（`refresh=1`），断网或数据源失败时回退本地缓存；`refresh=0` 可走缓存优先路径；界面上的“重新在线搜索”强制 `refresh=1`。
+- 图片只从 API 返回的 `http(s)` 地址下载；绝不根据卡牌编号拼接或编造 URL。下载后校验大小（≤25 MB）、格式解码、边长与像素总量，JPEG/PNG 原样写入，其他格式（如 WEBP）转存 PNG。同一张卡（`source:card_id`）只下载一次，文件名由确定性哈希生成。
+- 语言覆盖范围完全取决于 API 实际返回内容；`SCRYDEX_LANGUAGE` 留空即为未限定语言接口，多语言候选会同时展示并交给人工选择。
+
+---
+
+## 8. PDF 规格与验收
+
+| 项目 | 数值 |
+| --- | --- |
+| A4 | 210 × 297 mm |
+| 标准卡牌 | 63 × 88 mm（严格保持；图片保持原始宽高比，不足处居中留白，绝不非等比拉伸） |
+| 默认布局 | 3 列 × 3 行 = 9 张 / 页；横向间距 3 mm、纵向间距 3 mm |
+| 默认网格 | 195 × 270 mm；剩余横向 15 mm、纵向 27 mm；左右边距 7.5 mm、上下边距 13.5 mm（水平、垂直居中） |
+| 300 DPI 参考 | 约 744 × 1039 px（测试中 756 × 1056 为精确 63:88、304.8 DPI） |
+| 裁切线 | 0.25pt；偏移 0.8 mm、长 1.8 mm；只画在卡位外侧；不会与任何卡位矩形相交 |
+| 卡牌边框 | 0.25pt，沿 63 × 88 mm 卡位矩形 |
+| 双面 | 长边翻转：背面 `x' = 页面宽 − x − 卡宽`；短边翻转：`y' = 页面高 − y − 卡高`；再叠加背面偏移（正值向右 / 向下）；不满一页时背面只在与正面已占用卡位对应的位置放卡背 |
+| 单位 | ReportLab `mm` 常量（72 / 25.4 pt）直接绘制，无像素换算 |
+
+自动化测试使用 `pypdf` 解析生成 PDF 的 MediaBox 与内容流中的变换矩阵（`cm` + `Do`），把图片实际放置位置换算回毫米，逐张验证 63 × 88 mm、网格坐标、页面尺寸、9 张 1 页 / 10 张 2 页 / 60 张 7 页、双面镜像位置与偏移、裁切线开关及不覆盖卡面、图片比例保持等（见 `tests/test_pdf_engine.py` 与 `tests/pdf_helpers.py`）。浏览器完整流程导出的 PDF 也已用同样方式复核。
+
+### 示例输出
+
+`examples/` 中提供可直接打开检查的文件（均由真实排版引擎生成，使用合成示意卡面）：
+
+- `sample_A4_3x3_front.pdf`：A4、9 张、63 × 88 mm、含裁切线（1 页）
+- `sample_duplex_long_edge.pdf`：10 张 + 卡背、长边翻转、正反交替（4 页：正面 9+1，背面 9+1）
+- `sample_calibration.pdf`：4 页校准测试页
+- `deck_sample.txt` / `deck_sample_zh.txt`：兼容卡组解析的英文 / 中文 60 张示例文本
+
+重新生成示例：`.venv\Scripts\python.exe scripts/generate_demo_pdf.py`。
+
+---
+
+## 9. 项目结构
+
+```text
+MakePokemon/
+├─ app/
+│  ├─ main.py            FastAPI 应用工厂、路由、安全中间件、异常处理
+│  ├─ launch.py          本地启动器（127.0.0.1、自动开浏览器、PID 文件）
+│  ├─ init_db.py         SQLite 初始化 CLI
+│  ├─ config.py          Settings / .env / 路径
+│  ├─ db.py              SQLAlchemy 模型：cards / decks / deck_cards / pdf_outputs
+│  ├─ schemas.py         Pydantic 请求与打印设置校验
+│  ├─ deck_parser.py     DeckParser（兼容能力的卡组文本解析）
+│  ├─ image_utils.py     上传/下载图片的校验、重新编码与 /media URL 映射
+│  ├─ matching_utils.py  名称/编号归一化、相似度、supertype 归一化
+│  ├─ zh_aliases.py      简中卡名 → 英文卡名参考译名表（如 友好宝芬 → Buddy-Buddy Poffin）
+│  ├─ card_matcher.py    CardMatcher（旧版批量导入使用的匹配器）
+│  ├─ providers/
+│  │  ├─ base.py         CardDataProvider / CardData / CardQuery / HttpProvider / 错误类型
+│  │  ├─ scrydex.py      ScrydexProvider
+│  │  ├─ pokemontcg.py   PokemonTCGProvider
+│  │  ├─ local.py        LocalProvider
+│  │  └─ service.py      CardService：搜索、缓存、图片下载、回退、熔断
+│  ├─ deck_service.py    打印清单（项目）：单卡/自定义/高清上传添加、数量、移除、导出快照、序列化
+│  ├─ layout.py          毫米布局计算（Python 与前端 utils.js 同步）
+│  ├─ pdf_engine.py      preflight、ReportLab 排版、裁切线、双面、校准页
+│  ├─ pdf_service.py     导出落盘与输出记录
+│  └─ static/
+│     ├─ index.html
+│     ├─ css/styles.css
+│     └─ js/{api.js, utils.js, app.js}
+├─ tests/                135 个 pytest 用例
+├─ examples/             示例 PDF 与兼容示例卡组文本
+├─ scripts/generate_demo_pdf.py
+├─ data/                 cards/ cache/ decks/ uploads/ back/（运行时生成数据）
+├─ output/pdf/           导出的 PDF
+├─ Dockerfile  docker-compose.yml  docker/entrypoint.sh  .dockerignore
+├─ requirements.txt  start.bat  stop.bat  .env.example  README.md  pytest.ini  .gitattributes
+```
+
+> 数据表沿用 `decks` / `deck_cards` 命名：一张“打印清单”就是一个项目记录，`deck_cards` 是清单中的卡牌条目。
+
+---
+
+## 10. 本地数据与缓存
+
+| 路径 | 内容 |
+| --- | --- |
+| `data/pokeprint.db` | SQLite：`cards`（卡牌库缓存）、`decks`（项目/打印清单）、`deck_cards`（清单条目）、`pdf_outputs` |
+| `data/cards/` | 在线下载的公共卡牌图片缓存（**删除项目不会删除**） |
+| `data/cache/` | 临时缓存目录（预留） |
+| `data/decks/` | “保存项目”写入的 `deck_<id>.json` 快照 |
+| `data/uploads/` | 手动上传并重新编码后的卡牌图片（搜索结果高清上传、清单内替换、自定义卡牌） |
+| `data/back/` | 上传并重新编码后的卡背图片 |
+| `output/pdf/` | 导出的 PDF（完整 / 仅正面 / 仅背面 / 校准页） |
+
+> Docker/NAS 部署时，上表 `data/` 与 `output/` 分别对应容器内的 `/app/data` 与 `/app/output`，Compose 默认映射到项目目录下的 `./data` 与 `./output`。
+
+- 离线工作：已缓存的卡牌和本地图片足以完成搜索、添加、排版和导出；可将 `.env` 中 `ENABLE_ONLINE_PROVIDERS=false` 或直接断网。
+- 重置全部数据：停止服务后删除 `data/` 与 `output/` 中的文件（会丢失项目记录、缓存与手动图片）。
+- 备份：复制 `data/` 与 `output/` 即可。
+
+---
+
+## 11. 主要 API
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/health`、`/api/config` | 健康检查；前端配置（不含任何密钥） |
+| GET | `/api/cards/search` | 单卡搜索：`name`、`set_code`、`number`、`refresh`（默认 1 在线优先，0 允许缓存优先）；返回候选卡牌（含图片、`dpi`、`source`、`errors`）；中文名经参考译名换算时返回 `alias`（`original` / `alias` / `note`），否则 `null` |
+| POST | `/api/print-lists` | 新建空白打印清单（`{name?}`） |
+| POST | `/api/print-lists/{id}/items/from-card` | 从搜索结果添加卡牌（`card_key`、`quantity`）；同卡自动合并 |
+| POST | `/api/print-lists/{id}/items/from-card-manual` | 为搜索结果**手动上传图片**（multipart：`card_key`、`quantity`、`file`）；未在清单则新增 `MANUAL` 条目，已在清单则只替换卡图 |
+| POST | `/api/print-lists/{id}/items/custom` | 手动添加自定义卡牌（multipart：`name`、`set_code?`、`number?`、`quantity`、`file`） |
+| DELETE | `/api/print-lists/{id}/items/{item_id}` | 从打印清单移除单条（第 1 步右侧清单直接调用，不弹确认） |
+| DELETE | `/api/print-lists/{id}/items` | 清空打印清单全部条目（保留项目、缓存图片与上传文件） |
+| GET | `/api/decks`、`/api/decks/{id}` | 项目/打印清单列表、详情（含条目、设置、布局、统计、输出记录） |
+| PATCH/DELETE | `/api/decks/{id}` | 改名与合并打印设置 / 删除项目 |
+| POST | `/api/decks/{id}/save` | 保存项目并写入 JSON 快照 |
+| PATCH | `/api/decks/{id}/items/{item_id}` | 修改数量 / 打印份数 |
+| POST | `/api/decks/{id}/items/bulk` | `all` 全部打印 / `none` 全部不选 / `update` 批量指定 |
+| POST | `/api/decks/{id}/items/{item_id}/manual-image` | 为清单条目上传/替换图片（multipart，保留卡牌关联） |
+| POST | `/api/decks/{id}/items/{item_id}/search`、`/confirm`、`/skip` | 单条重新搜索 / 人工确认候选 / 跳过 |
+| POST | `/api/decks/{id}/match` | 批量重新匹配（旧版导入项目兼容） |
+| POST | `/api/back-image` | 上传卡背图片 |
+| POST | `/api/decks/{id}/preflight?mode=both\|front\|back` | 导出前检查、页数、低分辨率/比例/错误列表 |
+| POST | `/api/decks/{id}/export` | 导出 PDF（`mode`、`allow_low_res`） |
+| GET | `/api/decks/{id}/outputs`、`/api/outputs/{id}/file?inline=0\|1` | 导出记录 / 下载或内联打开 PDF |
+| GET | `/api/decks/{id}/calibration.pdf` | 4 页校准测试页 |
+| POST/GET | `/api/decks/parse`、`/api/decks`、`/api/example-deck?lang=en\|zh` | 旧版卡组文本解析/批量导入/示例文本（兼容保留） |
+
+> 错误响应统一为 `{"detail": {"message": "...", ...}}`；导出被阻止时 `detail.code` 为 `pdf_blocked` 或 `low_res_ack_required`。服务仅监听 `127.0.0.1` 并校验 `Host` 头（`127.0.0.1` / `localhost`）。
+
+---
+
+## 12. 安全设计
+
+- 服务仅绑定 `127.0.0.1`；`launch.py` 不接受外部主机参数；`TrustedHostMiddleware` 拒绝非本机 Host 头，降低 DNS Rebinding 风险。
+- API Key 只存在于后端环境变量；`/api/config` 只返回是否已配置的布尔值；错误信息与前端日志不包含密钥。
+- 图片上传限制：仅 `.jpg/.jpeg/.png/.webp`，校验 Content-Type 与扩展名、大小 ≤ 15 MB、边长 ≤ 10000、总像素 ≤ 3000 万；使用 Pillow 完整解码后**重新编码为纯 JPEG**（去除元数据与任何嵌入内容）再保存；损坏/伪造/超大文件返回 422。搜索结果、清单替换、自定义卡牌、卡背共用同一套校验流程。
+- 上传的文本只在后端按纯文本解析，不写磁盘、不执行；大小限制 512 KB。
+- 下载的图片和回传的 `/media/...` 路径只允许 `cards/`、`uploads/`、`back/` 白名单；输出 PDF 下载按数据库记录 ID 且校验路径位于 `output/` 内。
+- 无需账号系统，不连接任何外部云端数据库。
+
+---
+
+## 13. 自动化测试
+
+```bat
+.venv\Scripts\python.exe -m pytest
+```
+
+当前 **135 个用例全部通过**：
+
+- `tests/test_deck_parser.py`：兼容卡组解析（英文/中文、中文示例文件、空行与 BOM/CRLF、分类标题缺失、多位数数量、特殊名称、重复卡牌不合并、无系列编号待确认、非法输入、60 张警告、中文训练家/能量关键词优先级）。
+- `tests/test_card_matcher.py`：旧版匹配器（唯一匹配、多候选不自动选择、名称不一致、各级优先级回退、缺少编号强制确认、模糊匹配多候选、去重、错误透传）。
+- `tests/test_providers.py`：Scrydex 映射/认证头/语言范围/400 回退/403/5xx 重试/429/超时、PokemonTCG 映射与回退、LocalProvider。
+- `tests/test_card_service.py`：在线搜索落库、图片下载缓存与去重、缓存命中、强制刷新不重复下载、图片缺失/非法/超大拒绝、WEBP 转 PNG、离线回退与熔断、供应商优先级、手动图片与上传校验。
+- `tests/test_pdf_engine.py`：A4 布局、A5 自动列数、Letter 行数、1/9/10/60 张分页、相同卡多份展开、实际 PDF 坐标 63 × 88 mm、图片比例保持（方形/细长图）、744 × 1039 DPI 容差、低分辨率确认、裁切线开关与不覆盖卡面（含 0 间距）、边框开关、未完成/缺图阻止、跳过、手动图、长边/短边双面、偏移、仅正/背面、A5/自定义尺寸 PDF、4 页校准页。
+- `tests/test_config.py`：默认仅回环 / 本机 Host、`POKEPRINT_HOST` 与 `POKEPRINT_ALLOWED_HOSTS` 环境变量解析（含 `*`、逗号分隔、空白与空值回退）。
+- `tests/test_zh_aliases.py`：CJK 识别、译名规范化、友好宝芬 / 友友宝芬 → Buddy-Buddy Poffin 及常见训练家 / 宝可梦 / 能量的译名映射、未知名称无映射。
+- `tests/test_api.py`：配置/隐藏密钥、Host 校验、旧版解析与匹配全流程、**单卡搜索接口**（名称 / 系列+编号 / 多候选 / 在线优先与缓存回退 / 无结果 / 参数校验 / DPI 计算）、**简中译名搜索回退**（友好宝芬 / 友友宝芬 → Buddy-Buddy Poffin、中文名+英文系列编号、中文名+中文系列编号去掉限定的重试、`alias` 字段、未知中文名无别名、图片不重复下载）、**手动打印清单**（空白清单、从搜索添加与合并、自定义卡牌、数量与打印份数、全部打印/全部不选、移除、**清空清单**（保留项目与缓存/上传文件、幂等、404、清空后可继续添加）、预检与导出、删除保留公共缓存、JSON 快照、重启持久化）、**低清卡牌手动上传高清图**（新增 MANUAL、已存在仅替换不改份数、再次从搜索添加仍合并且保留手动图、普通图片接口保留关联、预检不再要求低分辨率确认、非法上传校验、导出）、卡背上传、上传大小限制、完整导出/下载/校准页流程、**可配置的局域网 Host 白名单**（默认拒绝外部 Host；`*` 接受 NAS IP/主机名；指定列表只放行列出的地址）。
+
+---
+
+## 14. 常见问题
+
+- **搜索到的在线图只有 152 DPI（或没有图）怎么办？** 在搜索结果卡片上点高亮的“上传高清图片替换”，或在右侧清单点上传图标，选择自己的高清图；上传后按新图实际像素计算 DPI（建议 300 DPI 以上，例如 63 × 88 mm 对应约 744 × 1039 px 以上），导出前检查不再提示低分辨率。
+- **上传了高清图后，再加同一张卡会覆盖我的图吗？** 不会。同一张卡再次从搜索加入只增加数量；在搜索结果再次上传图片会替换卡图但不改变份数。
+- **想只打印清单里的几张卡怎么办？** 在第 2 步把不想打印的条目“打印份数”设为 0，或直接“移除”；也可用“全部不选”后只给需要的条目填份数。不满一页会自动拼在同一张纸上。
+- **`start.bat` 提示找不到 Python**：安装 Python 3.12+ 并勾选 *Add python.exe to PATH*；重新打开命令行后重试。
+- **端口 8000 被占用**：运行 `stop.bat`；或在 `.env` 中设置 `POKEPRINT_PORT=8010` 后重启，访问 `http://127.0.0.1:8010`。
+- **搜索没有结果**：可以尝试只输入名称的一部分、核对系列代码与编号、点“重新在线搜索”；没有配置 Scrydex 且 PokemonTCG 不可用/离线时只能搜到已缓存卡牌；确认数据库没有这张卡时请用“手动添加自定义卡牌”上传图片。
+- **简中名称能搜吗（比如“友好宝芬”）？** 会先按中文原名搜索；若数据源未收录简中，则按参考译名表换算为英文名（友好宝芬 → Buddy-Buddy Poffin）再搜，并在结果上方显示换算说明。译名表覆盖常见卡牌，未收录的中文名可改用英文名搜索或手动上传图片；可在 `app/zh_aliases.py` 中自行扩展。
+- **第 1 步右侧清单删除要点确认吗？** 不用，点垃圾桶立即删除。第 2 步顶部的“清空清单”会弹出一次确认以防误删整张清单。
+- **自定义卡牌的名称怎么填？** 选择图片后会自动填入图片文件名（不带扩展名），可直接修改；手动改过的名称不会在更换图片时被覆盖。
+- **Scrydex 返回 401/403**：检查 `SCRYDEX_API_KEY`、`SCRYDEX_TEAM_ID` 以及订阅是否有效；界面只显示“Scrydex 已配置”，不会暴露密钥内容。
+- **导出的 PDF 尺寸不准**：请确认打印对话框选择“实际大小 / 100%”；PDF 内卡位严格为 63 × 88 mm（可用 `examples/` 示例或 pypdf 检查）。
+- **双面打印背面错位**：先用第 3 步的校准测试页确认长边/短边翻转，再调整背面偏移（正值向右/向下）。
+- **重置 / 清空数据**：停止服务后删除 `data/` 下的 `pokeprint.db`、各缓存文件夹内容与 `output/pdf/` 内容。
+
+---
+
+## 15. 版权提示
+
+本工具不提供或内置任何受版权保护的卡牌图片。在线卡图来自你所配置的数据源返回的地址并仅缓存到本机；手动上传的图片仅保存在本机 `data/uploads/`；`examples/` 中的示例 PDF 使用程序生成的合成示意卡面，仅用于验证尺寸与排版。

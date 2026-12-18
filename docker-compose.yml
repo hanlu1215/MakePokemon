@@ -1,0 +1,40 @@
+# Pokémon TCG Print Studio — NAS / LAN deployment
+#
+#   cp .env.example .env      # optional: fill in Scrydex keys, APP_PORT, PUID/PGID ...
+#   docker compose up -d --build
+#   open http://<NAS-IP>:8000
+#
+# Data persists in ./data (SQLite DB, card cache, uploads, back images) and
+# exported PDFs in ./output.  Both folders are bind-mounted into the container.
+services:
+  pokeprint:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pokemon-tcg-print-studio:latest
+    container_name: pokeprint-studio
+    restart: unless-stopped
+    stop_grace_period: 15s
+    ports:
+      # Host port on the NAS -> container port 8000 (keep 8000 inside).
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      POKEPRINT_HOST: "0.0.0.0"
+      POKEPRINT_PORT: "8000"
+      # Host header allow-list. "*" (default) lets LAN clients use any NAS IP
+      # or hostname. For stricter DNS-rebinding protection set this to your
+      # NAS address, e.g. POKEPRINT_ALLOWED_HOSTS=192.168.1.50,nas.local
+      POKEPRINT_ALLOWED_HOSTS: "${POKEPRINT_ALLOWED_HOSTS:-*}"
+      ENABLE_ONLINE_PROVIDERS: "${ENABLE_ONLINE_PROVIDERS:-true}"
+      # Optional online card data sources (read by the backend only).
+      SCRYDEX_API_KEY: "${SCRYDEX_API_KEY:-}"
+      SCRYDEX_TEAM_ID: "${SCRYDEX_TEAM_ID:-}"
+      SCRYDEX_LANGUAGE: "${SCRYDEX_LANGUAGE:-}"
+      POKEMONTCG_API_KEY: "${POKEMONTCG_API_KEY:-}"
+      # Owner of ./data and ./output inside the container.
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-Asia/Shanghai}"
+    volumes:
+      - "${POKEPRINT_DATA_PATH:-./data}:/app/data"
+      - "${POKEPRINT_OUTPUT_PATH:-./output}:/app/output"

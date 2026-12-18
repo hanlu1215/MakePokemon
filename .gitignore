@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+
+# Local secrets
+.env
+
+# Local runtime data (database, card image cache, uploads, outputs)
+data/cards/*
+!data/cards/.gitkeep
+data/cache/*
+!data/cache/.gitkeep
+data/decks/*
+!data/decks/.gitkeep
+data/uploads/*
+!data/uploads/.gitkeep
+data/back/*
+!data/back/.gitkeep
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.db-journal
+data/app.pid
+output/pdf/*
+!output/pdf/.gitkeep
+
+# Temporary / verification artifacts
+ui_shots/
+ui_shots2/
+*.part

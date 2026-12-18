@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Pokémon TCG Print Studio — 本地运行的宝可梦 TCG 卡牌排版与打印工具">
+  <title>Pokémon TCG Print Studio</title>
+  <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <button class="brand" type="button" data-action="go-step" data-step="1" title="返回首页">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 40 40" width="30" height="30" fill="none">
+              <rect x="10" y="6" width="20" height="27" rx="3.4" transform="rotate(8 20 19)" fill="#ffffff" fill-opacity=".38"/>
+              <rect x="8" y="7" width="20" height="27" rx="3.4" fill="#ffffff"/>
+              <path d="M8 19.5h20" stroke="#4a57e8" stroke-width="2"/>
+              <circle cx="18" cy="19.5" r="4.2" fill="#ffffff" stroke="#4a57e8" stroke-width="2"/>
+              <circle cx="18" cy="19.5" r="1.4" fill="#4a57e8"/>
+            </svg>
+          </span>
+          <span class="brand-text">
+            <strong>Pokémon TCG Print Studio</strong>
+            <small>本地卡牌打印工作站</small>
+          </span>
+        </button>
+        <div class="topbar-right">
+          <span id="provider-badge" class="provider-badge" title="数据源状态"></span>
+          <span id="deck-chip" class="deck-chip hidden"></span>
+          <button id="btn-open-projects" class="btn btn-secondary btn-sm" type="button" data-action="open-history">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>
+            <span>项目</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <nav class="stepper" aria-label="工作流程">
+      <button class="step-btn" type="button" data-action="go-step" data-step="1">
+        <span class="step-num">1</span><span class="step-label">搜索并添加卡牌</span>
+      </button>
+      <span class="step-sep" aria-hidden="true"></span>
+      <button class="step-btn" type="button" data-action="go-step" data-step="2">
+        <span class="step-num">2</span><span class="step-label">打印清单</span>
+      </button>
+      <span class="step-sep" aria-hidden="true"></span>
+      <button class="step-btn" type="button" data-action="go-step" data-step="3">
+        <span class="step-num">3</span><span class="step-label">打印设置与预览</span>
+      </button>
+      <span class="step-sep" aria-hidden="true"></span>
+      <button class="step-btn" type="button" data-action="go-step" data-step="4">
+        <span class="step-num">4</span><span class="step-label">导出 PDF</span>
+      </button>
+    </nav>
+
+    <main id="main" class="main" tabindex="-1"></main>
+  </div>
+
+  <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="false"></div>
+  <div id="modal-root"></div>
+
+  <input id="global-file-input" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" hidden>
+
+  <noscript>
+    <div style="padding:24px;text-align:center">请启用 JavaScript 以使用 Pokémon TCG Print Studio。</div>
+  </noscript>
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

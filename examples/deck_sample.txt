@@ -1,0 +1,29 @@
+Pokémon: 18
+4 Dreepy PRE 71
+4 Drakloak PRE 72
+3 Dragapult ex PRE 165
+1 Duskull SFA 18
+1 Dusclops SFA 19
+1 Dusknoir SFA 20
+1 Fezandipiti ex SFA 38
+1 Munkidori PRE 44
+1 Budew PRE 4
+1 Latias ex SSP 76
+
+Trainer: 32
+4 Arven OBF 186
+4 Iono PAL 185
+3 Boss's Orders PAL 172
+4 Buddy-Buddy Poffin TEF 144
+4 Ultra Ball SVI 196
+3 Night Stretcher SFA 61
+2 Counter Catcher CIN 91
+2 Jamming Tower TWM 153
+3 Rare Candy SVI 191
+1 Prime Catcher TEF 157
+2 Nest Ball SVI 181
+
+Energy: 10
+3 Luminous Energy PAL 191
+3 Basic Psychic Energy MEE 5
+4 Basic Fire Energy MEE 2
