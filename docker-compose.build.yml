@@ -1,0 +1,33 @@
+# Pokémon TCG Print Studio — build the image locally from source (for development,
+# forks, or when you do not want to pull the prebuilt GHCR image).
+#
+#   docker compose -f docker-compose.build.yml up -d --build
+#
+# The default docker-compose.yml pulls ghcr.io/hanlu1215/makepokemon:latest
+# instead. Both files use the same container name, so run only one of them.
+services:
+  pokeprint:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: pokemon-tcg-print-studio:local
+    container_name: pokeprint-studio
+    restart: unless-stopped
+    stop_grace_period: 15s
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    environment:
+      POKEPRINT_HOST: "0.0.0.0"
+      POKEPRINT_PORT: "8000"
+      POKEPRINT_ALLOWED_HOSTS: "${POKEPRINT_ALLOWED_HOSTS:-*}"
+      ENABLE_ONLINE_PROVIDERS: "${ENABLE_ONLINE_PROVIDERS:-true}"
+      SCRYDEX_API_KEY: "${SCRYDEX_API_KEY:-}"
+      SCRYDEX_TEAM_ID: "${SCRYDEX_TEAM_ID:-}"
+      SCRYDEX_LANGUAGE: "${SCRYDEX_LANGUAGE:-}"
+      POKEMONTCG_API_KEY: "${POKEMONTCG_API_KEY:-}"
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-Asia/Shanghai}"
+    volumes:
+      - "${POKEPRINT_DATA_PATH:-./data}:/app/data"
+      - "${POKEPRINT_OUTPUT_PATH:-./output}:/app/output"

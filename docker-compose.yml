@@ -1,17 +1,24 @@
-# Pokémon TCG Print Studio — NAS / LAN deployment
+# Pokémon TCG Print Studio — NAS / LAN deployment (prebuilt image from GitHub Container Registry)
 #
-#   cp .env.example .env      # optional: fill in Scrydex keys, APP_PORT, PUID/PGID ...
-#   docker compose up -d --build
+# Recommended (no git clone, no local build):
+#   wget https://raw.githubusercontent.com/hanlu1215/MakePokemon/main/docker-compose.yml
+#   wget https://raw.githubusercontent.com/hanlu1215/MakePokemon/main/.env.example -O .env   # optional, edit it
+#   docker compose pull && docker compose up -d
 #   open http://<NAS-IP>:8000
+#
+# Or with git clone:
+#   git clone https://github.com/hanlu1215/MakePokemon.git pokeprint && cd pokeprint
+#   cp .env.example .env    # optional: Scrydex keys, APP_PORT, PUID/PGID, TZ ...
+#   docker compose pull && docker compose up -d
+#
+# To build the image from source instead, use docker-compose.build.yml:
+#   docker compose -f docker-compose.build.yml up -d --build
 #
 # Data persists in ./data (SQLite DB, card cache, uploads, back images) and
 # exported PDFs in ./output.  Both folders are bind-mounted into the container.
 services:
   pokeprint:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: pokemon-tcg-print-studio:latest
+    image: ${POKEPRINT_IMAGE:-ghcr.io/hanlu1215/makepokemon:latest}
     container_name: pokeprint-studio
     restart: unless-stopped
     stop_grace_period: 15s

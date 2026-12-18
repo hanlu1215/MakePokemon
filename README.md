@@ -85,61 +85,136 @@ SCRYDEX_LANGUAGE=
 
 ## 3. Docker / NAS 局域网部署
 
-整个应用可以打包成**单个 Docker 镜像**，放到 NAS（群晖 / 威联通 / Unraid / TrueNAS / 极空间等支持 Docker Compose 的设备）上运行；局域网内的家人、朋友用浏览器访问 `http://<NAS-IP>:8000` 即可，共享同一份打印清单、卡牌缓存与导出目录。镜像支持 `linux/amd64` 与 `linux/arm64`，在 NAS 上本地构建即可（`docker compose up -d --build`）。
+应用已经打包为多架构镜像并托管在 GitHub Container Registry（GHCR）：
 
-### 3.1 三步启动（推荐：Docker Compose）
-
-1. 把本项目文件夹复制到 NAS，例如 `/volume1/docker/pokeprint`（不需要复制 `.venv`、`.git`、`data`、`output`；Compose 会自动创建数据目录）。
-2. （可选）配置环境变量：`cp .env.example .env`，按需填写 `SCRYDEX_API_KEY` / `SCRYDEX_TEAM_ID`、`APP_PORT`、`PUID` / `PGID`、`TZ` 等。不填 Key 也能启动（使用本地缓存与手动上传，或 PokemonTCG 兼容源）。
-3. 在项目目录执行：
-
-   ```bash
-   docker compose up -d --build
-   ```
-
-   然后浏览器打开 `http://<NAS-IP>:8000`（或 `http://<NAS主机名>:8000`）。首次构建需要能拉取 `python:3.12-slim-bookworm` 基础镜像并安装依赖。
-
-常用维护命令：
-
-```bash
-docker compose ps                 # 查看状态（含 healthy）
-docker compose logs -f            # 查看运行日志
-docker compose up -d --build      # 更新代码后重新构建并启动（数据保留）
-docker compose restart            # 重启
-docker compose down               # 停止并删除容器（不会删除 ./data 与 ./output）
-docker inspect --format '{{.State.Health.Status}}' pokeprint-studio   # 健康检查
+```text
+ghcr.io/hanlu1215/makepokemon:latest      # linux/amd64 + linux/arm64
 ```
 
-不用 Compose 也可以直接 `docker build` + `docker run`：
+三种部署方式任选其一：
+
+| 方式 | 适合场景 | 入口命令 |
+| --- | --- | --- |
+| **A. 直接 `docker pull`**（最快，不用 clone、不用构建） | 只想在 NAS 上跑起来 | `docker pull ghcr.io/hanlu1215/makepokemon:latest`（或 `docker compose pull && docker compose up -d`） |
+| **B. `git clone` + 拉取镜像** | 想保留源码、compose 与 `.env` 便于更新 | `git clone https://github.com/hanlu1215/MakePokemon.git` → `docker compose pull && docker compose up -d` |
+| **C. 源码本地构建** | 改了代码 / 无法访问 GHCR / fork | `docker compose -f docker-compose.build.yml up -d --build` |
+
+镜像由 GitHub Actions 自动构建并推送（见 3.3）。首次发布后，如果 `docker pull` 提示 `denied` / `unauthorized`，请把 GHCR 包设为公开（见 3.3 末尾）。
+
+### 3.1 方式 A：直接 `docker pull` 部署（推荐）
+
+NAS 上只需要 Docker（不需要克隆仓库、不需要在 NAS 上安装 Python 或编译）：
 
 ```bash
-docker build -t pokemon-tcg-print-studio .
+docker pull ghcr.io/hanlu1215/makepokemon:latest
+
+mkdir -p /volume1/docker/pokeprint/data /volume1/docker/pokeprint/output
+
 docker run -d --name pokeprint-studio --restart unless-stopped \
   -p 8000:8000 \
   -v /volume1/docker/pokeprint/data:/app/data \
   -v /volume1/docker/pokeprint/output:/app/output \
   -e PUID=1026 -e PGID=100 -e TZ=Asia/Shanghai \
+  -e POKEPRINT_ALLOWED_HOSTS='*' \
   -e SCRYDEX_API_KEY=your_key -e SCRYDEX_TEAM_ID=your_team \
-  pokemon-tcg-print-studio
+  ghcr.io/hanlu1215/makepokemon:latest
 ```
 
-### 3.2 容器里发生了什么
+把 `/volume1/docker/pokeprint` 换成 NAS 上的实际路径，`PUID` / `PGID` 换成拥有该目录的 NAS 用户（SSH `id` 查看）；不填 Scrydex Key 也能启动。然后浏览器打开 `http://<NAS-IP>:8000`。
 
-- 基础镜像 `python:3.12-slim-bookworm`，依赖只来自 `requirements.txt`；镜像不包含 `.env`、本地 `data/`、`output/`、`.venv`、测试与临时文件（见 `.dockerignore`）。
+如果更喜欢用 Compose，又不想克隆整个仓库：只需把仓库里的 `docker-compose.yml` 和（可选）`.env.example` 两个文件放到 NAS 的同一目录（重命名 `.env.example` 为 `.env` 并修改），然后：
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+`docker-compose.yml` 直接引用 `ghcr.io/hanlu1215/makepokemon:latest`（可用 `.env` 的 `POKEPRINT_IMAGE` 覆盖），`docker compose up -d` 在本地没有镜像时也会自动拉取。
+
+### 3.2 方式 B：`git clone` 部署
+
+仓库已包含全部 Docker 文件（`Dockerfile`、`docker-compose.yml`、`docker-compose.build.yml`、`docker/entrypoint.sh`、`.env.example`、`.github/workflows/docker-publish.yml`），直接克隆即可：
+
+```bash
+cd /volume1/docker
+git clone https://github.com/hanlu1215/MakePokemon.git pokeprint
+cd pokeprint
+
+# 可选：配置 Scrydex Key、端口、PUID/PGID、时区
+cp .env.example .env
+nano .env
+
+# 拉取 GHCR 上已构建好的多架构镜像并启动（不会在 NAS 上编译）
+docker compose pull
+docker compose up -d
+```
+
+- 默认使用 GHCR 预构建镜像，**无需在 NAS 上 `--build`**；首次启动后 `docker compose ps` 应显示 `healthy`。
+- 想从源码本地构建（改代码、fork、或无法访问 GHCR 时）：`docker compose -f docker-compose.build.yml up -d --build`（两个 compose 文件容器名相同，二选一即可）。
+- 更新到最新版本：
+
+  ```bash
+  cd /volume1/docker/pokeprint
+  git pull --ff-only
+  docker compose pull
+  docker compose up -d
+  ```
+
+  数据保存在未纳入 git 的 `./data` 与 `./output`（已在 `.gitignore` 中），`git pull` 不会覆盖你的数据库、卡牌缓存、手动上传图片、设置与导出的 PDF。
+- 国内网络访问 GitHub / GHCR 较慢时，可先在本机 `git clone` 后推送镜像到自己的私有仓库/阿里云镜像加速，或改用方式 C 并配置 Docker 镜像加速器。
+- 私有 fork：把 `docker-compose.yml` 的 `image`（或 `.env` 的 `POKEPRINT_IMAGE`）改成你自己的 GHCR 镜像地址，并改 `.github/workflows/docker-publish.yml` 的 `images:`（当前为 `ghcr.io/${{ github.repository_owner }}/makepokemon`，会自动跟随 fork 的 owner）。
+
+### 3.3 GitHub Actions 自动构建与发布（GHCR）
+
+工作流文件：[.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml)
+
+- 触发条件：推送到 `main` 分支、推送 `v*` 标签（如 `v1.0.0`）、或在 GitHub Actions 页面手动 `Run workflow`。
+- 构建内容：`linux/amd64` 与 `linux/arm64`（QEMU + Buildx），使用 GitHub Actions 缓存；推送到 `ghcr.io/<repo-owner>/makepokemon`。
+- 标签规则：
+  - 推送到 `main` → `latest`、`main`、`sha-<短哈希>`；
+  - 推送标签 `v1.2.3` → `1.2.3`、`1.2`、`v1.2.3`、`sha-<短哈希>`；
+  - 任意推送均带 `sha-<短哈希>`，方便回滚到具体提交。
+- 权限：使用自动提供的 `GITHUB_TOKEN`（`permissions: packages: write`），**不需要在仓库里配置任何 Secret**；`SCRYDEX_API_KEY` 等运行期环境变量由 NAS 上的 `.env` / `docker run -e` 提供，不会打进镜像。
+- 查看构建结果：GitHub 仓库页面 → **Actions** → “Build and publish Docker image (GHCR)”。构建成功后可在仓库页面右侧 **Packages** 或个人主页 → Packages 看到 `makepokemon`。
+- **让 NAS 免登录 `docker pull`**：新创建的 GHCR 包默认为私有。首次构建成功后，打开 `https://github.com/users/hanlu1215/packages/container/makepokemon/settings`（或 GitHub → 个人头像 → Packages → makepokemon → Package settings）→ Danger Zone → **Change visibility → Public**。如果不想设为公开，也可以在 NAS 上先 `docker login ghcr.io`（用户名 GitHub 用户名，密码使用带 `read:packages` 权限的 Personal Access Token）。
+- 本地验证镜像架构与标签：
+
+  ```bash
+  docker buildx imagetools inspect ghcr.io/hanlu1215/makepokemon:latest
+  docker pull --platform linux/arm64 ghcr.io/hanlu1215/makepokemon:latest   # ARM NAS 可指定平台
+  ```
+
+- 发布正式版本：给提交打 tag 并推送即可，例如 `git tag v1.0.0 && git push origin v1.0.0`。
+
+### 3.4 容器里发生了什么
+
+- 镜像基于 `python:3.12-slim-bookworm`，依赖只来自 `requirements.txt`；不包含 `.env`、本地 `data/`、`output/`、`.venv`、测试与临时文件（见 `.dockerignore`）。
 - 启动命令：`python -m app.init_db` 初始化 SQLite → 单进程 `uvicorn app.main:app --host 0.0.0.0 --port 8000`（单 worker 是有意设计：SQLite + 进程内数据源熔断缓存；家庭/小团队并发足够，已开启 SQLite WAL 与 5 秒 busy_timeout）。
 - `docker/entrypoint.sh` 以 root 启动，把 `/app/data`、`/app/output` 属主调整为 `PUID:PGID`（默认 `1000:1000`），再用 `gosu` 以该用户身份运行应用（非 root 运行服务）。支持群晖等 NAS 的任意 UID/GID。
 - 内置 `HEALTHCHECK`：每 30 秒请求一次 `http://127.0.0.1:8000/api/health`。
 - 端口：容器内固定 `8000`；宿主机端口由 `APP_PORT`（默认 8000）决定，例如 `APP_PORT=8010` 后访问 `http://<NAS-IP>:8010`。
 - 时区：Compose 默认 `TZ=Asia/Shanghai`，影响项目默认名称与导出文件名里的时间。
-- 持久化：`./data → /app/data`（`pokeprint.db`、`cards/` 缓存、`uploads/` 手动上传图片、`back/` 卡背、`decks/` 快照），`./output → /app/output`（`pdf/` 导出文件）。删除/重建容器不会丢数据。
+- 持久化：`./data → /app/data`（`pokeprint.db`、`cards/` 缓存、`uploads/` 手动上传图片、`back/` 卡背、`decks/` 快照），`./output → /app/output`（`pdf/` 导出文件）。删除/重建/升级容器不会丢数据。
 
-### 3.3 环境变量（`docker-compose.yml` 从同目录 `.env` 读取）
+常用维护命令（Compose 两种文件通用，构建文件加 `-f docker-compose.build.yml`）：
+
+```bash
+docker compose ps                 # 查看状态（含 healthy）
+docker compose logs -f            # 查看运行日志
+docker compose pull && docker compose up -d   # 更新到最新 GHCR 镜像
+docker compose restart            # 重启
+docker compose down               # 停止并删除容器（不会删除 ./data 与 ./output）
+docker inspect --format '{{.State.Health.Status}}' pokeprint-studio   # 健康检查
+```
+
+### 3.5 环境变量（`docker-compose.yml` 从同目录 `.env` 读取）
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
 | `APP_PORT` | `8000` | NAS 宿主机对外发布的端口 → 容器 8000 |
 | `PUID` / `PGID` | `1000` / `1000` | 容器内运行用户与数据目录属主；设成 NAS 上拥有共享文件夹的用户的 UID/GID（SSH 执行 `id` 查看） |
 | `TZ` | `Asia/Shanghai` | 容器时区 |
+| `POKEPRINT_IMAGE` | `ghcr.io/hanlu1215/makepokemon:latest` | 可选：覆盖 `docker-compose.yml` 拉取的镜像（私有仓库 / 指定版本） |
 | `POKEPRINT_ALLOWED_HOSTS` | `*` | 允许的 Host 头。`*` 方便用任意 NAS IP / 主机名访问；可改为 `192.168.1.50,nas.local`（或你的反代域名）加强 DNS Rebinding 防护 |
 | `POKEPRINT_DATA_PATH` / `POKEPRINT_OUTPUT_PATH` | `./data` / `./output` | 可选：数据与输出目录在宿主机上的位置（绝对路径或相对 compose 文件） |
 | `ENABLE_ONLINE_PROVIDERS` | `true` | 设为 `false` 完全离线运行（仅已缓存卡牌 / 手动上传） |
@@ -148,35 +223,40 @@ docker run -d --name pokeprint-studio --restart unless-stopped \
 
 > 桌面端 `start.bat` 仍然只绑定 `127.0.0.1` 并只接受本机 Host；NAS 部署通过容器的 `POKEPRINT_HOST=0.0.0.0` 与 `POKEPRINT_ALLOWED_HOSTS` 开放局域网访问。
 
-### 3.4 各 NAS 上的操作提示
+### 3.6 各 NAS 上的操作提示
 
-- **群晖 Synology（Container Manager）**：把项目文件夹放到共享文件夹（如 `docker/pokeprint`）→ Container Manager → 项目 → 新增 → 选择该路径 → 使用现有的 `docker-compose.yml` → 构建并启动（或 SSH 进入目录执行 `sudo docker compose up -d --build`）。建议先在 File Station 建好 `data`、`output` 子目录，并在 `.env` 里把 `PUID` / `PGID` 设为你的群晖用户（常见首个用户为 `1026:100`）。
-- **威联通 QNAP（Container Station）**：Container Station → 应用程序 → 创建 → 选择 YAML / 上传项目目录构建；或 SSH 使用 `docker compose`。`PUID` / `PGID` 用 `id` 查看。
-- **Unraid**：安装 Compose Manager 插件（或终端进入目录），把项目放到 `/mnt/user/appdata/pokeprint`，`docker compose up -d --build`；`PUID=99`、`PGID=100`（nobody/users）通常适用。
-- **TrueNAS SCALE**：通过 SSH 在 Apps 数据集目录中运行 Compose；或使用 Custom App 指向自行构建的镜像（需先 `docker build`/推送镜像）。
-- **极空间 / 绿联 / 飞牛等**：在 Docker/Compose 功能中新建项目，粘贴 `docker-compose.yml` 内容并指向项目目录即可。
+拉取镜像的方式在各类 NAS 上都一样简单：
 
-### 3.5 局域网访问、安全与并发
+- **群晖 Synology（Container Manager）**：最省事是 SSH 登录后进入目标目录执行 3.1 的 `docker pull` + `docker run`，或在 Container Manager → 项目 → 新增 → 选择 `docker-compose.yml` 所在目录（或直接粘贴 YAML）→ 使用现有 `docker-compose.yml`（镜像会从 GHCR 拉取，无需构建）→ 启动。建议在 File Station 建好 `data`、`output` 子目录，并把 `.env` 里 `PUID` / `PGID` 设为你的群晖用户（常见首个用户为 `1026:100`）。
+- **威联通 QNAP（Container Station）**：Container Station → 应用程序 → 创建 → 粘贴/上传 `docker-compose.yml`（或 SSH 使用 `docker compose pull && docker compose up -d`）；`PUID` / `PGID` 用 `id` 查看。也可以直接在 Container Station 中创建容器并填入镜像名与端口/卷/环境变量。
+- **Unraid**：安装 Compose Manager 插件（或终端进入目录），先 `docker pull ghcr.io/hanlu1215/makepokemon:latest`；Compose 方式把 `.env` 里 `PUID=99`、`PGID=100`（nobody/users）通常适用。
+- **TrueNAS SCALE**：通过 SSH `docker pull` 并运行，或在 Apps 中自定义 App 填写镜像名与挂载/环境变量（也可用 Compose）。
+- **极空间 / 绿联 / 飞牛等**：在 Docker/Compose 功能中新建项目，粘贴 `docker-compose.yml` 内容（或选择拉取镜像方式）并设置端口、卷与环境变量即可。
+
+### 3.7 局域网访问、安全与并发
 
 - 应用**没有账号系统**：同一局域网内能打开页面的人都可以搜索、修改清单、导出 PDF 和上传图片。请仅在家庭/可信局域网使用，并在 NAS 防火墙上允许该端口的局域网访问；**不要直接在路由器上做端口转发暴露到公网**。确实需要外网访问时，请放在 NAS 反向代理后并加 HTTPS 与认证（Authelia、Cloudflare Access、VPN 等），同时把访问域名加入 `POKEPRINT_ALLOWED_HOSTS`。
 - 所有使用者共享同一份 SQLite、卡牌缓存与输出记录；同一时刻多人编辑同一张清单会按“最后提交为准”。卡牌与图片缓存是公共的，重复下载会被去重。
 - 上传图片限制（类型 / 15 MB / 像素上限 / 重新编码为 JPEG）与 API Key 仅后端读取等安全策略在容器中同样生效。
 - 默认 `*` 允许任意 Host 头是为了兼容各种 NAS IP/主机名；如你的访问地址固定，请设置 `POKEPRINT_ALLOWED_HOSTS=192.168.x.x,nas.local` 以收紧校验。
+- 镜像在 Actions 构建时不会注入任何 API Key；Key 只存在于 NAS 的 `.env` 或 `docker run -e` 中。
 
-### 3.6 数据备份与从 Windows 迁移
+### 3.8 数据备份与从 Windows 迁移
 
 - 备份：直接备份 NAS 上的 `./data` 与 `./output` 两个目录即可（包含数据库、缓存、手动上传图片、卡背、项目快照、导出的 PDF）。为了 SQLite 一致性，可先 `docker compose stop` 再复制，或使用 `sqlite3 data/pokeprint.db ".backup backup.db"`。
 - 从 Windows 本地迁移数据：把本地的 `data/`（至少 `pokeprint.db`、`cards/`、`uploads/`、`back/`、`decks/`）和 `output/` 复制到 NAS 的对应目录，然后启动容器。卡牌缓存、打印清单、设置与上传图片都会继续可用；注意旧版数据库里 PDF 输出记录保存的是 Windows 本机绝对路径，迁移后历史导出记录的“打开/下载”可能找不到文件，重新导出一次即可生成新的有效记录（同一目录下的旧 PDF 文件本身仍在）。
 - 清空数据：`docker compose down` 后删除 `data/` 内除 `.gitkeep` 外的内容与 `output/pdf/` 内容；或保留 `pokeprint.db` 只清缓存目录。
 
-### 3.7 NAS 常见问题
+### 3.9 NAS 常见问题
 
+- **`docker pull ghcr.io/hanlu1215/makepokemon:latest` 报 `denied` / `unauthorized`**：GHCR 包还是私有的。到 GitHub → Packages → makepokemon → Package settings 把 Visibility 改为 Public（或在 NAS 上 `docker login ghcr.io` 使用带 `read:packages` 的 PAT）。若 Actions 从未成功运行，先到仓库 Actions 页面查看构建日志并手动 Run workflow。
+- **`no matching manifest for linux/arm64`**：说明拉到的镜像不是多架构构建产物；确认 Actions 运行的是最新 workflow（已配置 `linux/amd64,linux/arm64`），或本机用 `docker compose -f docker-compose.build.yml up -d --build` 构建。
 - **启动后提示 Permission denied / sqlite readonly / 无法写入**：挂载目录对容器内用户不可写。把 `PUID` / `PGID` 改为该目录的属主（Synology 可在 File Station 查看/设置 ACL，或 SSH `chown -R 1026:100 data output`），再 `docker compose up -d`；临时可以加 `RUN_AS_ROOT=true` 环境变量跳过降权（不推荐长期使用）。
 - **局域网打不开**：确认使用的是 `http://<NAS-IP>:<APP_PORT>`（不是 `127.0.0.1`），检查 NAS 防火墙 / 安全组是否放行该端口，以及容器状态是否 `healthy`。
 - **返回 `Invalid host header`（400）**：你在 `POKEPRINT_ALLOWED_HOSTS` 里填了固定地址，但访问用的 IP/域名不在列表中；把它加进去（逗号分隔）或设为 `*`。
 - **端口被占用**：在 `.env` 中修改 `APP_PORT=8010` 后 `docker compose up -d`。
-- **ARM NAS 构建慢或失败**：确认 Docker 能访问外网拉取多架构基础镜像与 pip wheel；若某个包在 arm64 需要本地编译，先升级系统 Docker / 开启 BuildKit（Compose v2 默认开启）后重试。
-- **容器日志**：`docker compose logs -f`；健康检查失败时先看日志中 `app.init_db` 与 uvicorn 的报错。
+- **更新镜像后没有变化**：`docker compose pull` 只拉取与本地不同的最新 `latest`；若使用固定标签需改 `.env` 的 `POKEPRINT_IMAGE`。`docker run` 方式则 `docker pull` → `docker rm -f pokeprint-studio` → 再执行 `docker run ...`（数据在挂载卷里不会丢）。
+- **容器日志与健康检查**：`docker compose logs -f`；`docker inspect --format '{{.State.Health.Status}}' pokeprint-studio`；健康检查失败时先看日志中 `app.init_db` 与 uvicorn 的报错。
 
 ## 4. 使用流程
 
@@ -413,7 +493,8 @@ MakePokemon/
 ├─ scripts/generate_demo_pdf.py
 ├─ data/                 cards/ cache/ decks/ uploads/ back/（运行时生成数据）
 ├─ output/pdf/           导出的 PDF
-├─ Dockerfile  docker-compose.yml  docker/entrypoint.sh  .dockerignore
+├─ Dockerfile  docker-compose.yml  docker-compose.build.yml  docker/entrypoint.sh  .dockerignore
+├─ .github/workflows/docker-publish.yml   GitHub Actions：多架构构建并推送 GHCR 镜像
 ├─ requirements.txt  start.bat  stop.bat  .env.example  README.md  pytest.ini  .gitattributes
 ```
 
