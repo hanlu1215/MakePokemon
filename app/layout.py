@@ -39,7 +39,10 @@ DEFAULT_PRINT_SETTINGS: dict[str, Any] = {
     "warn_dpi": 300,
 }
 
-DPI_TOLERANCE = 2.0
+# Effective-DPI tolerance below ``warn_dpi``: 2% of the default 300 DPI (6 DPI).
+# This accepts the official 733×1024 / 734×1024 card assets (≈296 DPI at 63×88
+# mm) while still flagging genuinely soft images (e.g. 600×825 ≈ 242 DPI).
+DPI_TOLERANCE = 6.0
 ASPECT_WARN_TOLERANCE = 0.03
 _EPS = 1e-9
 

@@ -7,7 +7,7 @@
 - 运行方式：本地 Web 应用，浏览器访问 `http://127.0.0.1:8000`（仅监听回环地址，不对外网开放）
 - 既可在 Windows 本机直接运行，也可用 Docker 部署到 NAS 供局域网共享（见第 3 节）；无需云服务器或账号系统
 - 没有网络时，仍可使用已缓存的卡牌和图片完成搜索、添加与打印
-- 界面、错误提示、文档均为中文；中文卡名与英文卡名都可以搜索（简中名称在数据源未收录时，会按内置参考译名换算成英文名再搜，例如“友好宝芬”→“Buddy-Buddy Poffin”）
+- 界面、错误提示、文档均为中文；**在线搜索优先使用简体中文卡库**（CardCorpus 简中目录，无需 API Key），中文卡名（如“友好宝芬”“多龙巴鲁托ex”）与英文卡名（如 Buddy-Buddy Poffin）都能搜到简中版本，并自动匹配高清简中卡图；未收录时才回退到 Scrydex / PokemonTCG API，并按内置参考译名换算英文名再搜（例如“友友宝芬”→“Buddy-Buddy Poffin”）
 
 ---
 
@@ -15,9 +15,9 @@
 
 | 模块 | 说明 |
 | --- | --- |
-| 单卡搜索 | 按**卡牌名称**模糊搜索，或填写**系列代码 + 卡牌编号**精确定位，也可三者同时填写；中文卡名（如“友好宝芬”“多龙巴鲁托ex”“基本超能量”）与英文卡名均可；简中名称直接搜索无结果时会按参考译名表换算为英文名再查并标注；默认在线优先，离线自动回退本地缓存；可点“重新在线搜索”强制刷新 |
-| 搜索结果 | 每个结果展示卡图、名称、系列、编号、语言、来源与按 63 × 88 mm 估算的有效 DPI；有多个版本 / 语言时全部列出，由你挑选，不会自动替你决定 |
-| 手动高清上传 | ① 搜索结果的在线图片缺失或低于 300 DPI 时，会显示黄色提示和“上传高清图片替换”按钮；② 任何搜索结果都可以点“手动上传图片”；③ 打印清单里的低清 / 缺图条目有“低清 / 缺图”标记和上传按钮；④ 打印清单确认页的“上传高清图”按钮。已在清单里的卡牌上传 = **只替换卡图、不改变份数**；不在清单里的卡牌上传 = 用你的图片添加并计入指定数量 |
+| 单卡搜索 | 按**卡牌名称**模糊搜索，或填写**系列代码 + 卡牌编号**精确定位，也可三者同时填写；**优先检索 CardCorpus 简体中文卡库**：简中卡名（如“友好宝芬”“多龙巴鲁托ex”）、英文卡名（如 Buddy-Buddy Poffin）和官方中文系列代码（如 CSV7C）都能搜到简中版本；简中卡库没有结果时回退到 Scrydex / PokemonTCG API，并按参考译名表把中文名换算为英文名再查并标注；默认在线优先，离线自动回退本地缓存；可点“重新在线搜索”强制刷新 |
+| 搜索结果 | 每个结果展示卡图、名称、系列、编号、语言、来源与按 63 × 88 mm 估算的有效 DPI；简中结果优先自动匹配高清简中卡图（733×1024、866×1206、1124×1550 等），源站只有小图时才回退到 CardCorpus 图片并如实提示低清；有多个版本 / 语言时全部列出，由你挑选，不会自动替你决定 |
+| 手动高清上传 | ① 搜索结果的在线图片缺失或低于约 294 DPI（300 DPI 允许 2% 容差）时，会显示黄色提示和“上传高清图片替换”按钮；② 任何搜索结果都可以点“手动上传图片”；③ 打印清单里的低清 / 缺图条目有“低清 / 缺图”标记和上传按钮；④ 打印清单确认页的“上传高清图”按钮。已在清单里的卡牌上传 = **只替换卡图、不改变份数**；不在清单里的卡牌上传 = 用你的图片添加并计入指定数量 |
 | 自定义卡牌 | 数据库完全搜不到的卡牌，可在“手动添加自定义卡牌”中选择图片：**卡牌名称默认自动填入图片文件名（去掉扩展名），并可随时修改**；系列代码、编号可选，数量可设，加入清单 |
 | 打印清单 | 右侧清单实时显示项数 / 总张数 / 已选打印张数；支持 +/- 调整份数、移除条目（**点垃圾桶直接删除，不弹确认**）、直接搜索继续添加；同一张卡重复加入会自动合并数量 |
 | 清单确认 | 调整“数量”与“打印份数”（把打印份数设为 0 可暂不打印）；“全部打印 / 全部不选”一键切换；顶部 **清空清单** 按钮可一键清空全部条目（会弹出确认，缓存的图片不会删除）；更换图片、重新搜索、移除；只打印其中几张时会自动拼成一页 |
@@ -51,18 +51,25 @@
 
 可选参数：`start.bat --no-browser`（不自动打开浏览器）、`start.bat --port 8010`。
 
-### 2.3 配置数据源（可选但推荐）
+### 2.3 配置数据源（简中卡库开箱即用）
 
-复制 `.env.example` 为 `.env`，填入 Scrydex 凭证：
+**简体中文搜索与卡图不需要任何 API Key**：默认启用 CardCorpus 简中卡库（名称/系列/编号/卡图，数据 CC BY 4.0）并自动匹配 PokeInvest 的公开高清简中卡图镜像。首次搜索会下载约 5 MB 的简中卡牌目录到 `data/cache/cardcorpus/`，之后本地缓存 7 天，重启无需重新下载。
+
+如需英文/日文等补充数据源或自定义配置，可复制 `.env.example` 为 `.env`：
 
 ```dotenv
+# 可选：关闭/开启简中卡库（默认 true）与高清卡图镜像匹配（默认 true）
+CARDCORPUS_ENABLED=true
+CARDCORPUS_HD_IMAGES=true
+
+# 可选：Scrydex（简中卡库未收录的卡牌才会回退到这里）
 SCRYDEX_API_KEY=your_api_key
 SCRYDEX_TEAM_ID=your_team_id
 # 可选：语言范围，例如 en / ja；留空表示使用未限定语言的接口（保留 API 返回的全部语言）
 SCRYDEX_LANGUAGE=
 ```
 
-- **没有配置 Scrydex 也能运行**：会回退到 PokemonTCG API（兼容数据源，已进入弃用阶段）和本地缓存；也可以直接手动上传卡图完成打印。
+- **没有配置 Scrydex 也能运行**：优先简中卡库 CardCorpus，其次 PokemonTCG API（兼容数据源，已进入弃用阶段）和本地缓存；也可以直接手动上传卡图完成打印。
 - 修改 `.env` 后重启服务生效。
 - `.env` 已被 `.gitignore` 忽略，**不要把真实 Key 写入前端文件或提交到仓库**。浏览器端只能拿到“是否已配置”的布尔状态。
 
@@ -230,6 +237,9 @@ docker inspect --format '{{.State.Health.Status}}' pokeprint-studio   # 健康�
 | `POKEPRINT_ALLOWED_HOSTS` | `*` | 允许的 Host 头。`*` 方便用任意 NAS IP / 主机名访问；可改为 `192.168.1.50,nas.local`（或你的反代域名）加强 DNS Rebinding 防护 |
 | `POKEPRINT_DATA_PATH` / `POKEPRINT_OUTPUT_PATH` | `./data` / `./output` | 可选：数据与输出目录在宿主机上的位置（绝对路径或相对 compose 文件） |
 | `ENABLE_ONLINE_PROVIDERS` | `true` | 设为 `false` 完全离线运行（仅已缓存卡牌 / 手动上传） |
+| `CARDCORPUS_ENABLED` | `true` | 是否启用 CardCorpus 简体中文卡库（优先数据源，无需 Key） |
+| `CARDCORPUS_HD_IMAGES` | `true` | 是否自动匹配 PokeInvest 高清简中卡图；设为 `false` 只用 CardCorpus 自带图片 |
+| `CARDCORPUS_BASE_URL` / `CARDCORPUS_IMAGE_CDN` / `POKEINVEST_BASE_URL` / `POKEINVEST_IMAGE_BASE_URL` | 官方地址 | 可选：替换为镜像 / 反向代理地址（网络访问不稳定时使用） |
 | `SCRYDEX_API_KEY` / `SCRYDEX_TEAM_ID` / `SCRYDEX_LANGUAGE` | 空 | Scrydex 凭证与可选语言范围（仅后端读取，不进入镜像层；`.env` 建议 `chmod 600`） |
 | `POKEMONTCG_API_KEY` | 空 | PokemonTCG 兼容数据源的可选 Key |
 
@@ -284,14 +294,16 @@ docker inspect --format '{{.State.Health.Status}}' pokeprint-studio   # 健康�
 - 搜索默认**在线优先**（配置了在线数据源时每次搜索都会向数据源请求完整候选，图片仍复用本地缓存，不会重复下载）；断网或数据源失败时自动回退本地缓存，并在结果上方给出“数据源提示”。点击 **重新在线搜索** 可忽略缓存重新请求。
 - 没有配置在线数据源时只搜索本地缓存。
 
-**简体中文名称搜索（例如“友好宝芬”）：**
+**简体中文搜索与卡图（例如“友好宝芬”）：**
 
-- 是否直接搜到简体中文卡牌取决于数据源实际返回：Scrydex 按实际订阅/接口返回的语言为准（不假设它支持简中）；PokemonTCG 是英文数据。直接搜索会先把中文原名发给数据源。
-- 如果原名没有结果，系统会查询内置的**简中参考译名表**（`app/zh_aliases.py`），例如 `友好宝芬` / `友友宝芬` → `Buddy-Buddy Poffin`、`老大的指令` → `Boss's Orders`、`多龙巴鲁托ex` → `Dragapult ex`、`基本超能量` → `Basic Psychic Energy` 等，然后用英文名重新查询，并在结果上方显示蓝色说明：“简中名称“友好宝芬”已按参考译名换算为英文名“Buddy-Buddy Poffin”搜索”。同时填写了中文系列代码/编号但查不到时，会自动去掉系列代码/编号再用译名搜一次并在说明中注明。
-- 译名搜索返回的是对应英文（或其他实际返回语言）的卡牌，请按卡图、系列与编号核对后加入清单或上传自己的图片。参考译名表覆盖常见对战卡牌，并非完整的简中卡牌数据库；未收录的中文名会提示改用英文名或手动上传。“试试”快捷词中已包含 `友好宝芬`。
-- 中文卡牌图片本身不受影响：加入清单、预览、PDF 都按图片原始比例排版，不依赖 PDF 字体。
+- **优先查询简体中文卡库**（`CardCorpusProvider`，CardCorpus 简中目录，约 13,000+ 张简中卡牌、141 个系列）：直接按简中卡名（`友好宝芬`、`多龙巴鲁托ex`、只输入一部分如 `宝芬` 也可以）、英文卡名（`Buddy-Buddy Poffin`）、官方中文系列代码（`CSV7C`、`CSV8C`、`CSV9.5C`、`SV-P`…）或系列中文名 + 编号检索；结果返回简中卡名、中文系列名、官方系列代码与编号、`简体中文` 语言标记。
+- **卡图优先高清简中图**：自动把（系列代码 + 编号）匹配到 PokeInvest 公开的简中高清卡图镜像（来源图片本身常见 733×1024、866×1206、1124×1550 等；同一个卡组页面只请求一次并缓存 24 小时）。如果镜像没有该卡/该系列或暂时不可达，会自动回退到 CardCorpus 自带图片（部分老卡只有 300×418，属源站限制），并触发 30 秒熔断避免反复等待。
+- **数据归属**：卡牌目录来自 CardCorpus（<https://cardcorpus.com>，CC BY 4.0），卡图来自 CardCorpus 与 PokeInvest 的公开图片地址，仅在本机缓存用于个人打印；卡图版权归宝可梦公司所有。
+- **参考译名回退**：只有简中卡库和在线数据源都没有结果时，才查询内置的**简中参考译名表**（`app/zh_aliases.py`，例如 `友友宝芬` → `Buddy-Buddy Poffin`、`老大的指令` → `Boss's Orders`）。换算后的英文名仍会先命中简中卡库的英文名字段（所以 `友友宝芬` 仍能搜到简中“友好宝芬”），并在结果上方显示蓝色说明。参考译名表覆盖常见对战卡牌，并非完整的简中卡牌数据库；未收录的中文名会提示改用英文名或手动上传。“试试”快捷词中已包含 `友好宝芬`。
+- 简中卡库未收录的卡牌（例如部分日文限定卡）才会回退到 Scrydex / PokemonTCG API（英文数据）；可在自己 `.env` 中配置 Scrydex。中文卡牌图片本身不受影响：加入清单、预览、PDF 都按图片原始比例排版。
+- **为什么没有用 TCGdex？** 实测 TCGdex 的 `zh-cn` 目录只收录少量卡牌（约 870 张，且名称/图片实际是繁体中文内容）、图片仅 600×825，未覆盖大陆简中系列（如 CSV7C/CSV8C）；因此改用覆盖真实简中系列且图片更清晰的 CardCorpus + PokeInvest 组合。
 
-每个搜索结果卡片显示：卡图、名称、系列名、系列代码 + 编号、语言、来源（Scrydex / PokemonTCG API / 本地缓存）、按标准 63 × 88 mm 估算的有效 DPI，以及是否“已在清单 ×N”。
+每个搜索结果卡片显示：卡图、名称、系列名、系列代码 + 编号、语言、来源（简中卡库 CardCorpus / Scrydex / PokemonTCG API / 本地缓存）、按标准 63 × 88 mm 估算的有效 DPI，以及是否“已在清单 ×N”。
 
 #### 3.2 加入打印清单
 
@@ -306,7 +318,7 @@ docker inspect --format '{{.State.Health.Status}}' pokeprint-studio   # 健康�
 
 以下任一情况都会提示你上传高清图：
 
-1. **搜索结果没有可用图片**（下载失败 / 数据源无图）或在线图片按 63 × 88 mm 估算**低于 300 DPI**（允许约 2 DPI 像素取整误差，标准 744 × 1039 px 不会被判低）：
+1. **搜索结果没有可用图片**（下载失败 / 数据源无图）或在线图片按 63 × 88 mm 估算**低于 300 DPI**（允许约 2% / 6 DPI 容差，即阈值约 294 DPI：标准 744 × 1039 px 与官方 733 × 1024 px / 约 296 DPI 不会被判低，600 × 825 px / 约 242 DPI 及更小图片仍会提示）：
    - 结果卡片显示黄色提示：`在线图片仅约 152 DPI，高清不足，可以自己上传高清图`（或 `没有可用的在线图片…`）；
    - 原来的“手动上传图片”按钮会高亮为 **上传高清图片替换**。
 2. **任何搜索结果**（即使在线图达到 300 DPI）底部都有 **手动上传图片** 按钮，想用自制卡图 / 高清扫描件时可以随时替换。
@@ -324,8 +336,10 @@ docker inspect --format '{{.State.Health.Status}}' pokeprint-studio   # 健康�
 
 #### 3.4 中文卡牌
 
-- 中文卡名可直接搜索；示例快捷词包含 `多龙巴鲁托ex`、`基本超能量`。
-- **不假设 Scrydex 一定覆盖简体中文**：若数据源返回了同名同编号的中文卡牌会正常匹配；若只返回英文/其他语言版本，结果会如实显示该卡牌的语言与名称，由你判断后添加；找不到时手动上传自己的图片即可。中文官方系列代码/编号只有在数据源实际存在时才能在线搜到。
+- 中文卡名可直接搜索（简体中文优先）；示例快捷词包含 `友好宝芬`、`多龙巴鲁托ex`、`基本超能量`。
+- 搜索结果默认显示简中卡库 CardCorpus 的简体中文版本（中文卡名、中文系列名、官方系列代码与编号、简体中文本；卡图自动匹配高清简中图）。同一张卡的不同版本（普通、UR、不同系列、卡组版）会分别列出，由你挑选。
+- 极少数卡牌在 CardCorpus 中暂缺中文译名（可能显示英文名）或其源图分辨率偏低；所有结果都会如实显示语言、来源与 DPI，低清时提示“上传高清图片替换”。
+- 简中卡库未收录的卡牌会回退到 Scrydex / PokemonTCG API（英文数据）；也可以手动上传自己的图片。
 
 ### 第 2 步：确认打印清单
 
@@ -419,25 +433,28 @@ docker inspect --format '{{.State.Health.Status}}' pokeprint-studio   # 健康�
 
 `app/providers/base.py` 定义 `CardDataProvider`（`is_configured` / `search`）与 `CardData` 字段：
 
-`card_id, name, set_id, set_name, set_code, card_number, language, language_code, image_small, image_large, supertype, source`（数据库另含 `image_local_path, last_updated`）。
+`card_id, name, set_id, set_name, set_code, card_number, language, language_code, image_small, image_large, supertype, source, image_fallbacks`（数据库另含 `image_local_path, last_updated`；`image_fallbacks` 用于主图下载失败时依次回退）。
 
 | 提供方 | 实现 | 说明 |
 | --- | --- | --- |
-| `ScrydexProvider` | `app/providers/scrydex.py` | 优先在线数据源。GET `https://api.scrydex.com/pokemon/v1/cards`，请求头 `X-Api-Key` / `X-Team-ID`；可选语言前缀 `/pokemon/v1/{lang}/...`；先通过 `/expansions` 将系列代码解析为 `expansion.id`，再按 `expansion.id + number` 查询，并逐级回退到名称查询；返回结果在本地按代码/编号再次校验 |
+| `CardCorpusProvider` | `app/providers/cardcorpus.py` | **首选在线数据源（简体中文）**。GET `https://pokemon.cardcorpus.com/v1/cards/zh-hans.json` 与 `sets/zh-hans.json`（无需 Key，目录缓存内存 + `data/cache/cardcorpus/` 7 天）；支持简中卡名/英文卡名/官方系列代码/编号/系列名过滤与相关性排序。卡图优先匹配 PokeInvest 公开简中高清图镜像 `https://www.pokeinvest.io/set/chinese-{code}` → `.../mirror/p/{hash}/1600.jpg`（按 系列+编号 映射，页面与映射缓存 24 小时，4 线程并行预取，熔断 120 秒），失败或未收录时回退到 CardCorpus `img.cardcorpus.com/s1/960/{picture}.avif` / `480` |
+| `ScrydexProvider` | `app/providers/scrydex.py` | 简中卡库未收录时的回退数据源。GET `https://api.scrydex.com/pokemon/v1/cards`，请求头 `X-Api-Key` / `X-Team-ID`；可选语言前缀 `/pokemon/v1/{lang}/...`；先通过 `/expansions` 将系列代码解析为 `expansion.id`，再按 `expansion.id + number` 查询，并逐级回退到名称查询；返回结果在本地按代码/编号再次校验 |
 | `PokemonTCGProvider` | `app/providers/pokemontcg.py` | 兼容性回退数据源（服务已进入弃用阶段，仅英文数据）。`set.ptcgoCode` + `number`，可选 `X-Api-Key` |
 | `LocalProvider` | `app/providers/local.py` | 查询 SQLite 已缓存的卡牌，离线可用 |
 
-参考文档：Scrydex 文档 <https://scrydex.com/docs>、卡牌接口 <https://scrydex.com/docs/pokemon/cards>；PokemonTCG API <https://docs.pokemontcg.io/>。
+默认顺序：`cardcorpus → scrydex（若配置）→ pokemontcg → local`。参考文档：CardCorpus <https://cardcorpus.com>（数据 CC BY 4.0，请保留署名）、Scrydex 文档 <https://scrydex.com/docs>、卡牌接口 <https://scrydex.com/docs/pokemon/cards>、PokemonTCG API <https://docs.pokemontcg.io/>。
+
+> **关于 TCGdex（<https://tcgdex.dev/>）**：实测其 `zh-cn` 目录仅有约 870 张卡牌（远少于 CardCorpus 的 13,483 张），多数为繁体内容/繁体卡图，图片仅 600×825（约 242 DPI），且没有 CSV7C/CSV8C 等大陆简中系列；无法满足“简中 + 高清”的需求，因此没有作为数据源接入。
 
 ### 请求与错误处理
 
-- 每个请求有超时（默认 15s）、有限重试（默认 2 次，指数退避）、429 时尊重 `Retry-After`（上限 10s）。
-- 供应商级最小请求间隔（默认 250ms）用于限流。
+- 每个请求有超时（默认 15s；CardCorpus 目录下载至少 30s）、有限重试（默认 2 次，指数退避）、429 时尊重 `Retry-After`（上限 10s）。
+- 供应商级最小请求间隔用于限流（Scrydex / PokemonTCG 250ms，CardCorpus 默认 400ms）。
 - 401/403 立即报认证/订阅错误不重试；5xx/超时重试后报“暂时不可用”；400/422 回退到更简单的查询语法。
 - 短时间内反复失败的在线供应商会进入 30 秒熔断，避免离线时反复等待；错误信息作为“数据源提示”显示在搜索结果上方。
-- 单卡搜索接口（`/api/cards/search`）默认在线优先（`refresh=1`），断网或数据源失败时回退本地缓存；`refresh=0` 可走缓存优先路径；界面上的“重新在线搜索”强制 `refresh=1`。
-- 图片只从 API 返回的 `http(s)` 地址下载；绝不根据卡牌编号拼接或编造 URL。下载后校验大小（≤25 MB）、格式解码、边长与像素总量，JPEG/PNG 原样写入，其他格式（如 WEBP）转存 PNG。同一张卡（`source:card_id`）只下载一次，文件名由确定性哈希生成。
-- 语言覆盖范围完全取决于 API 实际返回内容；`SCRYDEX_LANGUAGE` 留空即为未限定语言接口，多语言候选会同时展示并交给人工选择。
+- 单卡搜索接口（`/api/cards/search`）默认在线优先（`refresh=1`），断网或数据源失败时回退本地缓存；`refresh=0` 可走缓存优先路径；界面上的“重新在线搜索”强制 `refresh=1`。下载结果缩略图时最多 4 个并发请求，减少等待时间。
+- 图片只从数据源返回的 `http(s)` 地址下载（CardCorpus 的 AVIF 与 PokeInvest 图片地址按公开规则构造，从不编造）；下载后校验大小（≤25 MB）、格式解码、边长与像素总量；JPEG/PNG 原样写入，其他格式（AVIF、WEBP 等）重新编码为 JPEG（质量 95，显著减小 PDF 体积）；主图失败时按 `image_fallbacks` 回退。同一张卡（`source:card_id`）只下载一次，文件名由确定性哈希生成。
+- 语言覆盖范围完全取决于各数据源实际返回内容；`SCRYDEX_LANGUAGE` 留空即为未限定语言接口，多语言候选会同时展示并交给人工选择。
 
 ---
 
@@ -449,7 +466,7 @@ docker inspect --format '{{.State.Health.Status}}' pokeprint-studio   # 健康�
 | 标准卡牌 | 63 × 88 mm（严格保持；图片保持原始宽高比，不足处居中留白，绝不非等比拉伸） |
 | 默认布局 | 3 列 × 3 行 = 9 张 / 页；横向间距 3 mm、纵向间距 3 mm |
 | 默认网格 | 195 × 270 mm；剩余横向 15 mm、纵向 27 mm；左右边距 7.5 mm、上下边距 13.5 mm（水平、垂直居中） |
-| 300 DPI 参考 | 约 744 × 1039 px（测试中 756 × 1056 为精确 63:88、304.8 DPI） |
+| 300 DPI 参考 | 约 744 × 1039 px（测试中 756 × 1056 为精确 63:88、304.8 DPI；官方 733 × 1024 px ≈ 295.5 DPI 在 2% 容差内视为达标，低于约 294 DPI 时提示） |
 | 裁切线 | 0.25pt；偏移 0.8 mm、长 1.8 mm；只画在卡位外侧；不会与任何卡位矩形相交 |
 | 卡牌边框 | 0.25pt，沿 63 × 88 mm 卡位矩形 |
 | 双面 | 长边翻转：背面 `x' = 页面宽 − x − 卡宽`；短边翻转：`y' = 页面高 − y − 卡高`；再叠加背面偏移（正值向右 / 向下）；不满一页时背面只在与正面已占用卡位对应的位置放卡背 |
@@ -488,10 +505,11 @@ MakePokemon/
 │  ├─ card_matcher.py    CardMatcher（旧版批量导入使用的匹配器）
 │  ├─ providers/
 │  │  ├─ base.py         CardDataProvider / CardData / CardQuery / HttpProvider / 错误类型
+│  │  ├─ cardcorpus.py   CardCorpusProvider（简中目录 + PokeInvest 高清卡图匹配）
 │  │  ├─ scrydex.py      ScrydexProvider
 │  │  ├─ pokemontcg.py   PokemonTCGProvider
 │  │  ├─ local.py        LocalProvider
-│  │  └─ service.py      CardService：搜索、缓存、图片下载、回退、熔断
+│  │  └─ service.py      CardService：搜索、缓存、并发图片下载、回退、熔断
 │  ├─ deck_service.py    打印清单（项目）：单卡/自定义/高清上传添加、数量、移除、导出快照、序列化
 │  ├─ layout.py          毫米布局计算（Python 与前端 utils.js 同步）
 │  ├─ pdf_engine.py      preflight、ReportLab 排版、裁切线、双面、校准页
@@ -500,7 +518,7 @@ MakePokemon/
 │     ├─ index.html
 │     ├─ css/styles.css
 │     └─ js/{api.js, utils.js, app.js}
-├─ tests/                135 个 pytest 用例
+├─ tests/                154 个 pytest 用例
 ├─ examples/             示例 PDF 与兼容示例卡组文本
 ├─ scripts/generate_demo_pdf.py
 ├─ data/                 cards/ cache/ decks/ uploads/ back/（运行时生成数据）
@@ -582,12 +600,13 @@ MakePokemon/
 .venv\Scripts\python.exe -m pytest
 ```
 
-当前 **135 个用例全部通过**：
+当前 **154 个用例全部通过**：
 
 - `tests/test_deck_parser.py`：兼容卡组解析（英文/中文、中文示例文件、空行与 BOM/CRLF、分类标题缺失、多位数数量、特殊名称、重复卡牌不合并、无系列编号待确认、非法输入、60 张警告、中文训练家/能量关键词优先级）。
 - `tests/test_card_matcher.py`：旧版匹配器（唯一匹配、多候选不自动选择、名称不一致、各级优先级回退、缺少编号强制确认、模糊匹配多候选、去重、错误透传）。
 - `tests/test_providers.py`：Scrydex 映射/认证头/语言范围/400 回退/403/5xx 重试/429/超时、PokemonTCG 映射与回退、LocalProvider。
-- `tests/test_card_service.py`：在线搜索落库、图片下载缓存与去重、缓存命中、强制刷新不重复下载、图片缺失/非法/超大拒绝、WEBP 转 PNG、离线回退与熔断、供应商优先级、手动图片与上传校验。
+- `tests/test_cardcorpus_provider.py`：简中卡库搜索（简中名/部分名/英文名/官方系列代码+编号/系列中文名/特典卡编号归一化）、简中字段与 `image_fallbacks`、PokeInvest 系列页解析（表格、懒加载网格、官方普通版优先于特殊变体、特典卡编号）、系列代码→slug 映射、高清图匹配失败/站点不可达时回退 CardCorpus 并触发熔断、目录内存与磁盘缓存、网络失败无缓存报错、PokeInvest 每系列只请求一次、经 CardService 完整落库与图片缓存。
+- `tests/test_card_service.py`：在线搜索落库、图片下载缓存与去重、缓存命中、强制刷新不重复下载、图片缺失/非法/超大拒绝、WEBP 转 JPEG、主图失败按 `image_fallbacks` 回退、离线回退与熔断、默认供应商顺序（cardcorpus → scrydex → pokemontcg）、手动图片与上传校验。
 - `tests/test_pdf_engine.py`：A4 布局、A5 自动列数、Letter 行数、1/9/10/60 张分页、相同卡多份展开、实际 PDF 坐标 63 × 88 mm、图片比例保持（方形/细长图）、744 × 1039 DPI 容差、低分辨率确认、裁切线开关与不覆盖卡面（含 0 间距）、边框开关、未完成/缺图阻止、跳过、手动图、长边/短边双面、偏移、仅正/背面、A5/自定义尺寸 PDF、4 页校准页。
 - `tests/test_config.py`：默认仅回环 / 本机 Host、`POKEPRINT_HOST` 与 `POKEPRINT_ALLOWED_HOSTS` 环境变量解析（含 `*`、逗号分隔、空白与空值回退）。
 - `tests/test_zh_aliases.py`：CJK 识别、译名规范化、友好宝芬 / 友友宝芬 → Buddy-Buddy Poffin 及常见训练家 / 宝可梦 / 能量的译名映射、未知名称无映射。
@@ -598,12 +617,15 @@ MakePokemon/
 ## 14. 常见问题
 
 - **搜索到的在线图只有 152 DPI（或没有图）怎么办？** 在搜索结果卡片上点高亮的“上传高清图片替换”，或在右侧清单点上传图标，选择自己的高清图；上传后按新图实际像素计算 DPI（建议 300 DPI 以上，例如 63 × 88 mm 对应约 744 × 1039 px 以上），导出前检查不再提示低分辨率。
+- **简中卡图和名称是从哪里来的？为什么有的老卡/卡组卡图只有 300 px？** 名称/系列/编号来自 CardCorpus 简体中文目录（13,483 张），卡图优先来自 PokeInvest 的简中高清镜像，镜像没有时回退到 CardCorpus 源图。部分早期卡牌、卡组/礼盒卡在源站本身只有 300×418 或 400×547 的图片，无法凭空变清晰；这类结果会如实显示低 DPI 提示，可点“上传高清图片替换”。
+- **在线搜索很慢 / 加载很久？** 首次搜索需要下载约 5 MB 简中目录与对应系列页面，之后目录缓存 7 天、系列图片映射缓存 24 小时；可在 `.env` 中设置 `CARDCORPUS_HD_IMAGES=false` 跳过 PokeInvest 高清镜像（只用 CardCorpus 图片），或用 `CARDCORPUS_BASE_URL` / `POKEINVEST_*` 指向可访问的镜像/反向代理。完全离线时设 `ENABLE_ONLINE_PROVIDERS=false` 只用本地缓存。
+- **为什么没用 TCGdex？** TCGdex 的简中（`zh-cn`）目录只有约 870 张、内容是繁体且图片仅 600×825，覆盖不了 CSV7C/CSV8C 等大陆简中系列；故改用 CardCorpus + PokeInvest。
 - **上传了高清图后，再加同一张卡会覆盖我的图吗？** 不会。同一张卡再次从搜索加入只增加数量；在搜索结果再次上传图片会替换卡图但不改变份数。
 - **想只打印清单里的几张卡怎么办？** 在第 2 步把不想打印的条目“打印份数”设为 0，或直接“移除”；也可用“全部不选”后只给需要的条目填份数。不满一页会自动拼在同一张纸上。
 - **`start.bat` 提示找不到 Python**：安装 Python 3.12+ 并勾选 *Add python.exe to PATH*；重新打开命令行后重试。
 - **端口 8000 被占用**：运行 `stop.bat`；或在 `.env` 中设置 `POKEPRINT_PORT=8010` 后重启，访问 `http://127.0.0.1:8010`。
-- **搜索没有结果**：可以尝试只输入名称的一部分、核对系列代码与编号、点“重新在线搜索”；没有配置 Scrydex 且 PokemonTCG 不可用/离线时只能搜到已缓存卡牌；确认数据库没有这张卡时请用“手动添加自定义卡牌”上传图片。
-- **简中名称能搜吗（比如“友好宝芬”）？** 会先按中文原名搜索；若数据源未收录简中，则按参考译名表换算为英文名（友好宝芬 → Buddy-Buddy Poffin）再搜，并在结果上方显示换算说明。译名表覆盖常见卡牌，未收录的中文名可改用英文名搜索或手动上传图片；可在 `app/zh_aliases.py` 中自行扩展。
+- **搜索没有结果**：可以尝试只输入名称的一部分、核对系列代码与编号、点“重新在线搜索”；简中卡库优先且无需 Key，若仍没有结果会回退 Scrydex / PokemonTCG（英文数据）或本地缓存；确认数据库没有这张卡时请用“手动添加自定义卡牌”上传图片。
+- **简中名称能搜吗（比如“友好宝芬”）？** 能。搜索会优先查 CardCorpus 简中卡库，直接返回简体中文卡名、系列、编号与高清简中卡图（例如 `友好宝芬` 可搜到 CSV7C 177/204、258/204，CSV9.5C 167/208 等）；`多龙巴鲁托ex`、`皮卡丘` 等也可以直接搜。只有全部数据源都没有结果时，才按参考译名表把中文名换算成英文名再搜（如 `友友宝芬` → Buddy-Buddy Poffin），并在结果上方显示换算说明。参考译名表可在 `app/zh_aliases.py` 中扩展。
 - **第 1 步右侧清单删除要点确认吗？** 不用，点垃圾桶立即删除。第 2 步顶部的“清空清单”会弹出一次确认以防误删整张清单。
 - **自定义卡牌的名称怎么填？** 选择图片后会自动填入图片文件名（不带扩展名），可直接修改；手动改过的名称不会在更换图片时被覆盖。
 - **Scrydex 返回 401/403**：检查 `SCRYDEX_API_KEY`、`SCRYDEX_TEAM_ID` 以及订阅是否有效；界面只显示“Scrydex 已配置”，不会暴露密钥内容。
@@ -615,4 +637,7 @@ MakePokemon/
 
 ## 15. 版权提示
 
-本工具不提供或内置任何受版权保护的卡牌图片。在线卡图来自你所配置的数据源返回的地址并仅缓存到本机；手动上传的图片仅保存在本机 `data/uploads/`；`examples/` 中的示例 PDF 使用程序生成的合成示意卡面，仅用于验证尺寸与排版。
+本工具不提供或内置任何受版权保护的卡牌图片。在线卡图来自 CardCorpus、PokeInvest 等公开数据源地址或你所配置的数据源，并仅缓存到本机用于个人打印；手动上传的图片仅保存在本机 `data/uploads/`；`examples/` 中的示例 PDF 使用程序生成的合成示意卡面，仅用于验证尺寸与排版。
+
+- 卡牌目录数据：CardCorpus <https://cardcorpus.com>，CC BY 4.0（请保留署名“Card data from CardCorpus (cardcorpus.com)”）。
+- 卡牌图片与名称版权归 The Pokémon Company、Nintendo、Creatures、GAME FREAK 及其授权方所有；本工具仅用于个人学习、收藏与打印，请勿用于商业用途或再分发卡图。

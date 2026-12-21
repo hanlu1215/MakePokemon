@@ -25,7 +25,7 @@ from .layout import (
 )
 from .pdf_engine import PdfBlockedError, PdfLowResAckRequired
 from .pdf_service import PDFService
-from .providers.base import CardQuery, ImageDownloadError
+from .providers.base import CardQuery
 from .providers.service import CardService, SearchResult, card_to_dict
 from .zh_aliases import contains_cjk, english_aliases_for
 from .schemas import (
@@ -195,12 +195,14 @@ def create_app(
         provider knows (and fall back to the local cache when offline).  Pass
         ``refresh=0`` to allow the fast cache-first path.
 
-        Simplified Chinese names: whether they match directly depends on the
-        configured data source (Scrydex coverage is whatever the API returns;
-        PokemonTCG is English-only).  If a Chinese-name search returns nothing,
-        a small reference alias table maps common Simplified Chinese names to
-        English card names (e.g. 友好宝芬 → Buddy-Buddy Poffin) and retries; the
-        response then carries ``alias`` so the UI can explain the conversion.
+        Simplified Chinese names: searched directly in the CardCorpus
+        Simplified Chinese catalogue (names, set names, official set codes and
+        collector numbers).  If nothing is found, a small reference alias table
+        maps common Simplified Chinese names to English card names (e.g.
+        友好宝芬 → Buddy-Buddy Poffin) and retries; the response then carries
+        ``alias`` so the UI can explain the conversion.  Scrydex / PokemonTCG
+        remain as fallbacks for cards missing from the Simplified Chinese
+        catalogue.
         """
         clean_name = " ".join(name.split())
         clean_code = set_code.strip().upper()
@@ -252,13 +254,7 @@ def create_app(
         errors = list(result.errors)
         # Make sure the first results have thumbnails cached (the service only
         # downloads images for its own candidate limit).
-        for card in cards[:12]:
-            if card.image_local_path:
-                continue
-            try:
-                card_service.ensure_image(card)
-            except ImageDownloadError as exc:
-                errors.append(f"图片下载失败（{card.name or card.card_id}）：{exc}")
+        card_service.ensure_images(cards[:12], errors=errors)
         results = []
         for card in cards:
             payload = card_to_dict(card, settings)

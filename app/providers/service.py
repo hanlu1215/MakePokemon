@@ -7,6 +7,7 @@ import os
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -34,6 +35,7 @@ from .base import (
     ProviderRateLimitError,
     ProviderUnavailableError,
 )
+from .cardcorpus import CardCorpusProvider
 from .local import LocalProvider
 from .pokemontcg import PokemonTCGProvider
 from .scrydex import ScrydexProvider
@@ -131,6 +133,25 @@ class CardService:
     ) -> list:
         providers: list = []
         if settings.enable_online:
+            # Simplified Chinese catalogue first: the app is built for 简中
+            # players, so Chinese names/prints should win over English results.
+            if settings.cardcorpus_enabled:
+                providers.append(
+                    CardCorpusProvider(
+                        base_url=settings.cardcorpus_base_url,
+                        image_cdn=settings.cardcorpus_image_cdn,
+                        catalog=settings.cardcorpus_catalog,
+                        cache_dir=settings.cache_dir,
+                        hd_images=settings.cardcorpus_hd_images,
+                        pokeinvest_base_url=settings.pokeinvest_base_url,
+                        pokeinvest_image_base_url=settings.pokeinvest_image_base_url,
+                        catalog_ttl=settings.cardcorpus_catalog_ttl,
+                        timeout=max(settings.http_timeout, 30.0),
+                        max_retries=settings.http_max_retries,
+                        min_interval=settings.cardcorpus_min_interval,
+                        sleep_fn=sleep_fn,
+                    )
+                )
             if settings.scrydex_api_key and settings.scrydex_team_id:
                 providers.append(
                     ScrydexProvider(
@@ -159,6 +180,9 @@ class CardService:
     def provider_status(self) -> dict[str, Any]:
         return {
             "online_enabled": self.settings.enable_online,
+            "cardcorpus_configured": bool(
+                self.settings.enable_online and self.settings.cardcorpus_enabled
+            ),
             "scrydex_configured": bool(
                 self.settings.scrydex_api_key and self.settings.scrydex_team_id
             ),
@@ -227,16 +251,16 @@ class CardService:
             models: list[Card] = []
             for item in online_found[:40]:
                 try:
-                    models.append(self.upsert_card(item))
+                    model = self.upsert_card(item)
+                    # Keep fallback image URLs on the in-memory ORM object for
+                    # this request (the DB table has no column for them).
+                    model._image_fallbacks = list(getattr(item, "image_fallbacks", None) or [])
+                    models.append(model)
                 except Exception as exc:  # pragma: no cover - defensive
                     errors.append(f"写入本地数据库失败：{exc}")
-            for model in models[: max(1, self.settings.max_candidate_images)]:
-                if self._has_local_image(model):
-                    continue
-                try:
-                    self.ensure_image(model)
-                except ImageDownloadError as exc:
-                    errors.append(f"图片下载失败（{model.name}）：{exc}")
+            self.ensure_images(
+                models[: max(1, self.settings.max_candidate_images)], errors=errors
+            )
             return SearchResult(cards=models, source=source, cached=False, errors=errors)
 
         local_cards = self._local_search(query)
@@ -311,6 +335,29 @@ class CardService:
                 self._image_locks[key] = lock
             return lock
 
+    def ensure_images(
+        self, cards: list[Card], *, errors: list[str] | None = None, max_workers: int = 4
+    ) -> None:
+        """Download missing images for several cards (in parallel when >1)."""
+        targets = [card for card in cards if not self._has_local_image(card)]
+        if not targets:
+            return
+
+        def download(card: Card) -> str | None:
+            try:
+                self.ensure_image(card)
+            except ImageDownloadError as exc:
+                return f"图片下载失败（{card.name or card.card_id}）：{exc}"
+            return None
+
+        if len(targets) == 1 or max_workers <= 1:
+            messages = [download(card) for card in targets]
+        else:
+            with ThreadPoolExecutor(max_workers=min(max_workers, len(targets))) as pool:
+                messages = list(pool.map(download, targets))
+        if errors is not None:
+            errors.extend(message for message in messages if message)
+
     def ensure_image(self, card: Card, force: bool = False) -> str:
         """Download and cache the best image for a card. Returns data-relative path."""
         if not force and self._has_local_image(card):
@@ -324,15 +371,44 @@ class CardService:
                 raise ImageDownloadError("该卡牌没有可用的图片地址。")
             if not url.lower().startswith(("http://", "https://")):
                 raise ImageDownloadError("图片地址无效。")
-            raw = self._download(url)
-            try:
-                info: ImageInfo = inspect_image_bytes(
-                    raw,
-                    max_pixels=self.settings.max_image_pixels,
-                    max_side=self.settings.max_image_side,
-                )
-            except ImageValidationError as exc:
-                raise ImageDownloadError(f"下载的图片无效：{exc}") from exc
+            # Try the primary URL, then the small image and any provider-supplied
+            # fallback URLs (e.g. an HD mirror followed by the catalogue image).
+            candidates: list[str] = []
+            for candidate in (
+                url,
+                *(getattr(card, "_image_fallbacks", None) or []),
+                card.image_small,
+            ):
+                candidate = (candidate or "").strip()
+                if (
+                    candidate
+                    and candidate not in candidates
+                    and candidate.lower().startswith(("http://", "https://"))
+                ):
+                    candidates.append(candidate)
+            raw = b""
+            info: ImageInfo | None = None
+            errors: list[str] = []
+            for candidate in candidates:
+                try:
+                    downloaded = self._download(candidate)
+                    decoded = inspect_image_bytes(
+                        downloaded,
+                        max_pixels=self.settings.max_image_pixels,
+                        max_side=self.settings.max_image_side,
+                    )
+                except ImageDownloadError as exc:
+                    errors.append(str(exc))
+                    continue
+                except ImageValidationError as exc:
+                    errors.append(f"下载的图片无效：{exc}")
+                    continue
+                raw, info = downloaded, decoded
+                break
+            if info is None:
+                message = "；".join(dict.fromkeys(errors)) or "图片下载失败。"
+                raise ImageDownloadError(message)
+            assert raw
             rel = self._store_downloaded_image(card, raw, info)
             with self.db.session() as session:
                 row = session.scalar(
@@ -355,15 +431,24 @@ class CardService:
             target = cards_dir / filename
             payload = raw
         else:
-            # Formats ReportLab cannot embed reliably (e.g. WEBP) are re-encoded.
-            filename = f"{base}.png"
+            # Formats ReportLab cannot embed reliably (e.g. CardCorpus AVIF,
+            # WEBP) are re-encoded as JPEG: much smaller print PDFs than PNG.
+            filename = f"{base}.jpg"
             target = cards_dir / filename
             try:
                 with Image.open(io.BytesIO(raw)) as image:
-                    out = io.BytesIO()
-                    image.convert("RGBA" if image.mode in ("RGBA", "LA", "P") else "RGB").save(
-                        out, "PNG"
+                    has_alpha = image.mode in ("RGBA", "LA") or (
+                        image.mode == "P" and "transparency" in image.info
                     )
+                    if has_alpha:
+                        rgba = image.convert("RGBA")
+                        background = Image.new("RGB", rgba.size, (255, 255, 255))
+                        background.paste(rgba, mask=rgba.split()[-1])
+                        rgb = background
+                    else:
+                        rgb = image.convert("RGB")
+                    out = io.BytesIO()
+                    rgb.save(out, "JPEG", quality=95, optimize=True)
                     payload = out.getvalue()
             except Exception as exc:
                 raise ImageDownloadError(f"图片格式转换失败：{exc}") from exc

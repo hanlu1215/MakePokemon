@@ -212,6 +212,10 @@ function renderHeader() {
     badge.className = 'provider-badge';
     badge.textContent = '离线模式 · 仅本地缓存';
     badge.title = '在线数据源已关闭，仅使用已经缓存的卡牌与图片。';
+  } else if (providers.cardcorpus_configured) {
+    badge.className = 'provider-badge tone-success';
+    badge.textContent = '简中卡库已启用';
+    badge.title = '优先检索 CardCorpus 简体中文卡库，并自动匹配高清简中卡图；未收录的卡牌再回退到 Scrydex / PokemonTCG API。';
   } else if (providers.scrydex_configured) {
     badge.className = 'provider-badge tone-success';
     badge.textContent = 'Scrydex 已配置';
@@ -501,8 +505,16 @@ function defaultListName() {
 
 function sourceLabel(source) {
   return {
-    cache: '本地缓存', scrydex: 'Scrydex', pokemontcg: 'PokemonTCG API', fake: '在线数据源', none: '无数据源',
+    cache: '本地缓存', cardcorpus: '简中卡库 CardCorpus', scrydex: 'Scrydex', pokemontcg: 'PokemonTCG API',
+    fake: '在线数据源', none: '无数据源',
   }[source] || source || '未知来源';
+}
+
+// Effective-DPI warning threshold shared with the backend (2% tolerance, so
+// the official 733×1024 assets at ~296 DPI are accepted).
+function dpiWarnThreshold(warnDpi = 300) {
+  const base = Number(warnDpi) > 0 ? Number(warnDpi) : 300;
+  return base * 0.98;
 }
 
 function maxUploadMb() {
@@ -516,7 +528,7 @@ function cardDpiBadge(card) {
   }
   if (dpi == null) return '';
   const rounded = Math.round(dpi);
-  const low = rounded < 298;
+  const low = rounded < dpiWarnThreshold();
   return `<span class="pill ${low ? 'tone-warning' : 'tone-success'}" title="按标准 63 × 88 mm 卡位估算的有效分辨率">${icon(low ? 'alertTriangle' : 'checkCircle', 12)} ${rounded} DPI</span>`;
 }
 
@@ -531,11 +543,12 @@ function countCardInList(cardKey) {
 function resultNeedsManualHd(card) {
   if (!card) return false;
   if (!card.image_url) return true;
-  // Same tolerance as the PDF preflight: 744 × 1039 px (~299.9 DPI) is accepted.
-  if (card.dpi != null && Number(card.dpi) < 298) return true;
+  // Same tolerance as the PDF preflight: 733 × 1024 (~296 DPI) and above pass.
+  const threshold = dpiWarnThreshold();
+  if (card.dpi != null && Number(card.dpi) < threshold) return true;
   return Boolean(card.image_width && card.image_height && Math.min(
     card.image_width / (63 / 25.4), card.image_height / (88 / 25.4),
-  ) < 298);
+  ) < threshold);
 }
 
 function searchResultCardHtml(card) {
@@ -550,7 +563,7 @@ function searchResultCardHtml(card) {
   const thumb = card.image_url
     ? imgTag(card.image_url, card.name, 'result', '图片无法加载')
     : `<div class="result-thumb-empty">${icon('image', 26)}<span>暂无图片</span></div>`;
-  const low = card.dpi != null && Number(card.dpi) < 298;
+  const low = card.dpi != null && Number(card.dpi) < dpiWarnThreshold();
   const needsHd = resultNeedsManualHd(card);
   const uploading = state.search.uploadBusyKey === card.key;
   const dpiText = card.dpi != null ? Math.round(Number(card.dpi)) : null;
@@ -598,7 +611,7 @@ function searchDiscoveryHtml() {
       <div class="search-help-grid">
         <div class="help-step">
           <span class="help-step-num">1</span>
-          <div><strong>输入想打印的卡牌</strong><p>只填名称即可模糊搜索；也可填“系列代码 + 编号”精确定位，或三者同时填写。中文、英文卡名都可以搜索。</p></div>
+          <div><strong>输入想打印的卡牌</strong><p>优先检索<strong>简体中文卡库</strong>：简中卡名、英文卡名（如 Buddy-Buddy Poffin）或“系列代码 + 编号”（如 CSV7C 177）都可以搜索。</p></div>
         </div>
         <div class="help-step">
           <span class="help-step-num">2</span>
@@ -609,7 +622,7 @@ function searchDiscoveryHtml() {
           <div><strong>调整份数并拼页打印</strong><p>在右侧清单增减份数或移除卡牌；下一步可细调打印份数、更换图片、设置卡背与双面，并导出 63 × 88 mm 的 PDF。</p></div>
         </div>
       </div>
-      <div class="notice tone-info">${icon('info', 18)}<div>在线数据源没有收录的卡牌，可在页面下方<strong>手动添加自定义卡牌</strong>并上传 JPG / PNG / WEBP 图片。已有缓存时断网也能搜索和打印。</div></div>
+      <div class="notice tone-info">${icon('info', 18)}<div>结果优先来自<strong>简体中文卡库</strong>（含简中卡名、系列、编号与卡图，并自动匹配高清简中卡图）；极少数暂无高清图的卡牌可点“上传高清图片替换”。卡牌数据来自 CardCorpus（cardcorpus.com），卡图版权归宝可梦公司所有。已有缓存时断网也能搜索和打印。</div></div>
     </section>`;
 }
 
@@ -626,7 +639,7 @@ function searchQueryText() {
 function searchResultsHtml() {
   const s = state.search;
   if (s.loading) {
-    return `<section class="card card-pad"><div class="loading-banner"><span class="spinner spinner-lg"></span><div>${s.refreshing ? '正在重新搜索在线数据源…' : '正在搜索卡牌…'}<small>${s.refreshing ? '忽略本地缓存，重新请求在线数据源并下载图片' : '优先使用本地缓存，未命中时查询在线数据源'}</small></div></div></section>`;
+    return `<section class="card card-pad"><div class="loading-banner"><span class="spinner spinner-lg"></span><div>${s.refreshing ? '正在重新搜索在线数据源…' : '正在搜索卡牌…'}<small>${s.refreshing ? '忽略本地缓存，重新请求简中卡库与在线数据源并下载图片' : '优先使用本地缓存，未命中时查询在线数据源'}</small></div></div></section>`;
   }
   if (!s.hasSearched) return searchDiscoveryHtml();
 
@@ -647,7 +660,7 @@ function searchResultsHtml() {
 
   if (meta && meta.alias) {
     parts.push(`
-      <div class="notice tone-info">${icon('sparkles', 18)}<div><strong>简中名称搜索：</strong>${esc(meta.alias.note)}。当前展示的是英文数据源中的卡牌，请核对卡图、系列与编号；如果仍不符合预期，可在结果卡片下方上传自己的图片。</div></div>`);
+      <div class="notice tone-info">${icon('sparkles', 18)}<div><strong>简中名称搜索：</strong>${esc(meta.alias.note)}。结果可能来自简中卡库或其他数据源，请核对卡名、卡图、系列与编号；如果仍不符合预期，可在结果卡片下方上传自己的图片。</div></div>`);
   }
   if (s.errors && s.errors.length) {
     parts.push(`
@@ -662,7 +675,7 @@ function searchResultsHtml() {
           <span class="empty-icon">${icon('searchX', 26)}</span>
           <h3>没有找到匹配的卡牌</h3>
           <p>可以尝试只输入名称的一部分、核对系列代码和编号，或点击“重新在线搜索”。如果数据库中没有这张卡，请手动添加自定义卡牌并上传图片。</p>
-          ${nameHasCjk ? `<p>简中名称提示：当前数据源没有返回结果，参考译名表中也没有对应条目。可以改用英文卡名搜索，或在下方“手动添加自定义卡牌”上传图片。</p>` : ''}
+          ${nameHasCjk ? `<p>简中名称提示：简中卡库与在线数据源都没有返回结果，参考译名表中也没有对应条目。可以只输入卡名的一部分、核对系列代码和编号、改用英文卡名搜索，或在下方“手动添加自定义卡牌”上传图片。</p>` : ''}
           <div class="toolbar-actions" style="margin-top:6px">
             <button class="btn btn-secondary btn-sm" type="button" data-action="open-custom">${icon('plus', 14)} 手动添加自定义卡牌</button>
             <button class="btn btn-ghost btn-sm" type="button" data-action="refresh-search" ${s.loading ? 'disabled' : ''}>${icon('refresh', 14)} 重新在线搜索</button>
@@ -755,7 +768,7 @@ function listPanelHtml() {
       ? `<div class="mini-thumb">${imgTag(item.image_url, item.name, 'thumb', '')}</div>`
       : `<div class="mini-thumb"><div class="thumb-placeholder">${icon(meta.icon, 15)}</div></div>`;
     const codeText = item.set_code ? `${item.set_code}${item.number ? ` ${item.number}` : ''}` : (item.number || '');
-    const warnDpi = Number(deck.settings?.warn_dpi || 300) - 2;
+    const warnDpi = dpiWarnThreshold(deck.settings?.warn_dpi || 300);
     const lowDpi = printable && item.effective_dpi != null && Number(item.effective_dpi) < warnDpi;
     const missingImg = printable && !item.image_url;
     const needsHd = lowDpi || missingImg;
@@ -1123,7 +1136,7 @@ function filterChipsHtml() {
 function itemThumbHtml(item) {
   const meta = STATUS_META[item.status] || STATUS_META.NOT_FOUND;
   if (item.image_url) {
-    const warnDpi = Number(state.deck.settings?.warn_dpi || 300) - 2;
+    const warnDpi = dpiWarnThreshold(state.deck.settings?.warn_dpi || 300);
     const dpi = item.effective_dpi;
     const low = dpi != null && dpi < warnDpi;
     const badge = dpi != null ? `<span class="thumb-badge ${low ? 'warn' : ''}" title="${low ? '低于建议分辨率' : '有效打印分辨率'}">${Math.round(dpi)} DPI</span>` : '';
@@ -1143,7 +1156,7 @@ function renderMatchItem(item) {
   const busy = state.busyItems.has(item.id);
   const hasImage = Boolean(item.image_url);
   const pqDisabled = item.status === 'SKIPPED';
-  const warnDpi = Number(state.deck.settings?.warn_dpi || 300) - 2;
+  const warnDpi = dpiWarnThreshold(state.deck.settings?.warn_dpi || 300);
   const needsHd = item.image_missing || (item.effective_dpi != null && Number(item.effective_dpi) < warnDpi)
     || (item.warnings || []).some((w) => w.includes('分辨率偏低'));
 
@@ -1479,7 +1492,7 @@ async function uploadResultImageFile(cardKey, file) {
     updateListPanelDom();
     const item = updated.items.find((i) => i.linked_card_key === cardKey);
     if (item) {
-      const warnDpi = Number(updated.settings?.warn_dpi || 300) - 2;
+      const warnDpi = dpiWarnThreshold(updated.settings?.warn_dpi || 300);
       const low = item.effective_dpi != null && Number(item.effective_dpi) < warnDpi;
       const dims = `${item.image_width}×${item.image_height} px`;
       const dpiTxt = item.effective_dpi != null ? `，约 ${Math.round(item.effective_dpi)} DPI` : '';

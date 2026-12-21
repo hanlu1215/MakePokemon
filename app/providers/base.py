@@ -61,6 +61,8 @@ class CardData:
     supertype: str = ""
     source: str = ""
     raw: dict[str, Any] = field(default_factory=dict)
+    # Extra image URLs (tried in order if the primary image fails to download).
+    image_fallbacks: list[str] = field(default_factory=list)
 
     @property
     def key(self) -> str:
@@ -139,20 +141,21 @@ class HttpProvider(CardDataProvider):
                 pass
         return min(wait, 10.0)
 
-    def get_json(
+    def _request(
         self,
         url: str,
         *,
         params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
-    ) -> Any | None:
-        """GET a JSON document with retries.  Returns None for HTTP 404."""
+        timeout: float | None = None,
+    ) -> httpx.Response | None:
+        """GET a URL with retries. Returns the 200 response, or None for HTTP 404."""
         last_error: ProviderError | None = None
         for attempt in range(self.max_retries + 1):
             self._throttle()
             try:
                 response = self.client.get(
-                    url, params=params, headers=headers, timeout=self.timeout
+                    url, params=params, headers=headers, timeout=timeout or self.timeout
                 )
             except httpx.TimeoutException as exc:
                 last_error = ProviderUnavailableError(f"请求超时：{exc}")
@@ -169,10 +172,7 @@ class HttpProvider(CardDataProvider):
 
             status = response.status_code
             if status == 200:
-                try:
-                    return response.json()
-                except (json.JSONDecodeError, ValueError) as exc:
-                    raise ProviderUnavailableError("数据源返回了无法解析的响应。") from exc
+                return response
             if status in (401, 403):
                 raise ProviderAuthError(
                     f"数据源拒绝认证（HTTP {status}），请检查 API Key / Team ID 或订阅状态。"
@@ -201,3 +201,32 @@ class HttpProvider(CardDataProvider):
                 f"查询被数据源拒绝（HTTP {status}）{('：' + body_hint) if body_hint else ''}"
             )
         raise last_error or ProviderUnavailableError("数据源请求失败。")
+
+    def get_json(
+        self,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> Any | None:
+        """GET a JSON document with retries.  Returns None for HTTP 404."""
+        response = self._request(url, params=params, headers=headers, timeout=timeout)
+        if response is None:
+            return None
+        try:
+            return response.json()
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise ProviderUnavailableError("数据源返回了无法解析的响应。") from exc
+
+    def get_text(
+        self,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> str | None:
+        """GET a text/HTML document with retries.  Returns None for HTTP 404."""
+        response = self._request(url, params=params, headers=headers, timeout=timeout)
+        return None if response is None else response.text

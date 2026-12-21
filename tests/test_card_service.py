@@ -213,16 +213,34 @@ def test_oversized_pixel_image_is_rejected(tmp_settings, database):
     assert any("像素总量过大" in e for e in result.errors)
 
 
-def test_webp_download_is_converted_to_png(tmp_settings, database):
+def test_webp_download_is_converted_to_jpeg(tmp_settings, database):
     webp = make_image_bytes(744, 1039, (20, 120, 60), fmt="WEBP")
     provider = FakeProvider(cards=[latias()])
     service, server, _ = make_service(tmp_settings, database, [provider], {IMG_LARGE: webp})
     result = service.search(CardQuery(set_code="SSP", number="76"))
     rel = result.cards[0].image_local_path
-    assert rel and rel.endswith(".png")
+    assert rel and rel.endswith(".jpg")
     with Image.open(tmp_settings.data_dir / rel) as image:
-        assert image.format == "PNG"
+        assert image.format == "JPEG"
         assert image.size == (744, 1039)
+
+
+def test_image_download_falls_back_to_provider_fallback_url(tmp_settings, database):
+    fallback_url = "https://images.example.test/cards/latias_corpus.avif"
+    provider = FakeProvider(cards=[latias(image_fallbacks=[fallback_url])])
+    service, server, _ = make_service(
+        tmp_settings,
+        database,
+        [provider],
+        {IMG_LARGE: 404, fallback_url: make_image_bytes(733, 1024, (12, 34, 56))},
+    )
+    result = service.search(CardQuery(set_code="SSP", number="76"))
+    card = result.cards[0]
+    assert card.image_local_path and card.image_local_path.endswith(".jpg")
+    assert server.urls == [IMG_LARGE, fallback_url]
+    assert result.errors == []
+    with Image.open(tmp_settings.data_dir / card.image_local_path) as image:
+        assert image.size == (733, 1024)
 
 
 # --------------------------------------------------------------- offline & errors
@@ -284,15 +302,21 @@ def test_default_providers_respect_credentials_and_online_switch(tmp_settings, d
     tmp_settings.scrydex_api_key = ""
     tmp_settings.scrydex_team_id = ""
     providers = CardService._build_default_providers(tmp_settings)
-    assert [p.name for p in providers] == ["pokemontcg"]
+    # Simplified Chinese catalogue comes first, then the English fallbacks.
+    assert [p.name for p in providers] == ["cardcorpus", "pokemontcg"]
 
     tmp_settings.scrydex_api_key = "k"
     tmp_settings.scrydex_team_id = "t"
     providers = CardService._build_default_providers(tmp_settings)
-    assert [p.name for p in providers] == ["scrydex", "pokemontcg"]
+    assert [p.name for p in providers] == ["cardcorpus", "scrydex", "pokemontcg"]
     status = CardService(tmp_settings, database, providers=providers).provider_status()
     assert status["scrydex_configured"] is True
+    assert status["cardcorpus_configured"] is True
     assert "secret" not in str(status) and "k" not in [p["name"] for p in status["providers"]]
+
+    tmp_settings.cardcorpus_enabled = False
+    providers = CardService._build_default_providers(tmp_settings)
+    assert [p.name for p in providers] == ["scrydex", "pokemontcg"]
 
     tmp_settings.enable_online = False
     assert CardService._build_default_providers(tmp_settings) == []

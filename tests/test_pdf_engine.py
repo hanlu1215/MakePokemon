@@ -246,6 +246,28 @@ def test_standard_744x1039_image_is_accepted_as_300_dpi(pdf_env):
     assert approx(im["w"] / im["h"], 744 / 1039, 0.001)
 
 
+def test_official_733x1024_card_asset_is_accepted_within_tolerance(pdf_env):
+    # Official card assets are 733×1024 (≈295.5 DPI at 63×88 mm), inside the
+    # 2% tolerance below the 300 DPI target.
+    image = add_image(pdf_env, "official.jpg", 733, 1024)
+    deck = make_deck([make_item(1, "友好宝芬", 1, image)], cut_marks=False)
+    pre = preflight(deck, "front", data_dir=pdf_env.data_dir)
+    assert pre["ok"]
+    assert pre["low_res"] == []
+    assert pre["needs_low_res_ack"] is False
+
+
+def test_600x825_source_image_is_still_flagged_low_res(pdf_env):
+    # PokeInvest 1600.jpg / older TCGdex-style sources are sometimes only
+    # 600×825 (≈242 DPI) and must still trigger the low-resolution warning.
+    image = add_image(pdf_env, "small-source.jpg", 600, 825)
+    deck = make_deck([make_item(1, "小图卡", 1, image)], cut_marks=False)
+    pre = preflight(deck, "front", data_dir=pdf_env.data_dir)
+    assert pre["ok"]
+    assert pre["needs_low_res_ack"] is True
+    assert 235.0 <= pre["low_res"][0]["dpi"] <= 243.0
+
+
 def test_low_resolution_image_requires_explicit_ack(pdf_env):
     low = add_image(pdf_env, "low.jpg", 378, 528)  # 63:88 aspect, ~152 DPI
     deck = make_deck([make_item(1, "Low Res Card", 1, low)], cut_marks=False)

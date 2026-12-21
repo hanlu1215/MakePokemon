@@ -10,11 +10,13 @@ from .base import (
     ProviderRateLimitError,
     ProviderUnavailableError,
 )
+from .cardcorpus import CardCorpusProvider
 from .local import LocalProvider
 from .pokemontcg import PokemonTCGProvider
 from .scrydex import ScrydexProvider
 
 __all__ = [
+    "CardCorpusProvider",
     "CardData",
     "CardDataProvider",
     "CardQuery",

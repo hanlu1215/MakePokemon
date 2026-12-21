@@ -59,6 +59,20 @@ class Settings:
     pokemontcg_api_key: str = ""
     pokemontcg_base_url: str = "https://api.pokemontcg.io/v2"
     pokemontcg_min_interval: float = 0.25
+
+    # Simplified Chinese catalogue (CardCorpus) with best-effort HD images
+    # from the public PokeInvest Chinese image mirror. No API key needed.
+    cardcorpus_enabled: bool = True
+    cardcorpus_base_url: str = "https://pokemon.cardcorpus.com/v1"
+    cardcorpus_image_cdn: str = "https://img.cardcorpus.com/s1"
+    cardcorpus_catalog: str = "zh-hans"
+    cardcorpus_hd_images: bool = True
+    cardcorpus_catalog_ttl: float = 7 * 24 * 3600
+    cardcorpus_min_interval: float = 0.4
+    pokeinvest_base_url: str = "https://www.pokeinvest.io"
+    pokeinvest_image_base_url: str = (
+        "https://pokeinvest-japanese-card-images.nyc3.cdn.digitaloceanspaces.com/mirror/p"
+    )
     http_timeout: float = 15.0
     http_max_retries: int = 2
     max_candidate_images: int = 8
@@ -170,6 +184,26 @@ class Settings:
                 "POKEMONTCG_BASE_URL", "https://api.pokemontcg.io/v2"
             ).rstrip("/"),
             pokemontcg_min_interval=_env_float("POKEMONTCG_MIN_INTERVAL", 0.25),
+            cardcorpus_enabled=_env_bool("CARDCORPUS_ENABLED", True),
+            cardcorpus_base_url=os.getenv(
+                "CARDCORPUS_BASE_URL", "https://pokemon.cardcorpus.com/v1"
+            ).rstrip("/"),
+            cardcorpus_image_cdn=os.getenv(
+                "CARDCORPUS_IMAGE_CDN", "https://img.cardcorpus.com/s1"
+            ).rstrip("/"),
+            cardcorpus_catalog=os.getenv("CARDCORPUS_CATALOG", "zh-hans").strip() or "zh-hans",
+            cardcorpus_hd_images=_env_bool("CARDCORPUS_HD_IMAGES", True),
+            cardcorpus_catalog_ttl=_env_float(
+                "CARDCORPUS_CATALOG_TTL", 7 * 24 * 3600
+            ),
+            cardcorpus_min_interval=_env_float("CARDCORPUS_MIN_INTERVAL", 0.4),
+            pokeinvest_base_url=os.getenv(
+                "POKEINVEST_BASE_URL", "https://www.pokeinvest.io"
+            ).rstrip("/"),
+            pokeinvest_image_base_url=os.getenv(
+                "POKEINVEST_IMAGE_BASE_URL",
+                "https://pokeinvest-japanese-card-images.nyc3.cdn.digitaloceanspaces.com/mirror/p",
+            ).rstrip("/"),
             http_timeout=_env_float("HTTP_TIMEOUT", 15.0),
             http_max_retries=int(_env_float("HTTP_MAX_RETRIES", 2)),
             host=os.getenv("POKEPRINT_HOST", "127.0.0.1").strip() or "127.0.0.1",
